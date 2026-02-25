@@ -36,6 +36,33 @@ npm start
 - Next upgrade should add persistent storage (AsyncStorage/SQLite).
 - Ads are placeholders only in v1 (ready spot for AdMob or another provider).
 
+## App Store prep (already scaffolded)
+
+`app.json` now includes iOS/Android bundle identifiers and build numbers.
+`eas.json` is added for build/submit profiles.
+
+Before first iOS submission:
+
+1. Create Apple Developer + App Store Connect app record.
+2. Replace placeholders in `eas.json`:
+   - `ascAppId`
+   - `appleTeamId`
+3. Install/login EAS:
+
+```bash
+npm i -g eas-cli
+eas login
+```
+
+4. Build + submit:
+
+```bash
+eas build -p ios --profile production
+eas submit -p ios --profile production --latest
+```
+
+See `APP_STORE_CHECKLIST.md` for full launch checklist.
+
 ## Suggested next tasks (App Boy backlog)
 
 1. Add persistent local storage for holdings.
