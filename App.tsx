@@ -377,14 +377,41 @@ export default function App() {
     }
   };
 
+  const renderWojak = () => {
+    const isUp = summary.pnl >= 0;
+    const tie = isUp ? '#16a34a' : '#dc2626';
+    return (
+      <View style={styles.wojakWrap}>
+        <View style={styles.wojakHead}>
+          <View style={styles.wojakHair} />
+          <View style={styles.wojakEyeRow}>
+            <View style={styles.wojakEye} />
+            <View style={styles.wojakEye} />
+          </View>
+          <View style={[styles.wojakMouthBase, isUp ? styles.wojakSmile : styles.wojakFrown]} />
+        </View>
+        <View style={styles.wojakBody}>
+          <View style={styles.wojakShirt} />
+          <View style={[styles.wojakTie, { borderTopColor: tie }]} />
+        </View>
+        <Text style={[styles.wojakLabel, { color: tie }]}>{isUp ? 'GREEN WOJAK' : 'RED WOJAK'}</Text>
+      </View>
+    );
+  };
+
   const renderGrowthCard = () => (
-    <View style={styles.card}>
-      <Text style={styles.sectionTitle}>Portfolio growth</Text>
-      <Text style={styles.metric}>Current value: ${summary.currentValue.toFixed(2)}</Text>
-      <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
-      <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
-        PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
-      </Text>
+    <View style={[styles.card, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}>
+      <View style={styles.summaryRow}>
+        <View style={styles.summaryLeft}>
+          <Text style={styles.sectionTitle}>Portfolio growth</Text>
+          <Text style={styles.metric}>Current value: ${summary.currentValue.toFixed(2)}</Text>
+          <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
+          <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
+            PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
+          </Text>
+        </View>
+        {renderWojak()}
+      </View>
 
       {historyLoading ? (
         <View style={styles.chartLoading}>
@@ -407,7 +434,7 @@ export default function App() {
                     styles.chartBar,
                     {
                       height: h,
-                      backgroundColor: isLast ? '#3b82f6' : '#334155',
+                      backgroundColor: isLast ? (summary.pnl >= 0 ? '#16a34a' : '#dc2626') : '#334155',
                     },
                   ]}
                 />
@@ -655,6 +682,22 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 6,
   },
+  cardUp: {
+    borderColor: '#14532d',
+  },
+  cardDown: {
+    borderColor: '#7f1d1d',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  summaryLeft: {
+    flex: 1,
+    gap: 2,
+  },
   input: {
     backgroundColor: '#0f172a',
     color: '#e2e8f0',
@@ -725,6 +768,82 @@ const styles = StyleSheet.create({
   suggestionText: {
     color: '#e2e8f0',
     fontWeight: '700',
+  },
+  wojakWrap: {
+    alignItems: 'center',
+    width: 96,
+  },
+  wojakHead: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 2,
+    borderColor: '#e5e7eb',
+    backgroundColor: '#f8fafc',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  wojakHair: {
+    position: 'absolute',
+    top: 0,
+    width: 60,
+    height: 12,
+    backgroundColor: '#0f172a',
+  },
+  wojakEyeRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 4,
+  },
+  wojakEye: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#0f172a',
+  },
+  wojakMouthBase: {
+    marginTop: 8,
+    width: 22,
+    height: 10,
+    borderColor: '#0f172a',
+  },
+  wojakSmile: {
+    borderBottomWidth: 2,
+    borderBottomLeftRadius: 10,
+    borderBottomRightRadius: 10,
+  },
+  wojakFrown: {
+    borderTopWidth: 2,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+  },
+  wojakBody: {
+    marginTop: 2,
+    alignItems: 'center',
+  },
+  wojakShirt: {
+    width: 30,
+    height: 10,
+    backgroundColor: '#e5e7eb',
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
+  },
+  wojakTie: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 7,
+    borderRightWidth: 7,
+    borderTopWidth: 13,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    marginTop: -1,
+  },
+  wojakLabel: {
+    marginTop: 4,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
   chartWrap: {
     height: 120,

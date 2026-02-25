@@ -9,6 +9,7 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - Live prices + 24h change for tracked coins
 - Portfolio value + PnL summary
 - **Default top card growth graph** (portfolio history rebuilt from buy dates + historical coin prices)
+- Minimalist **Wojak-themed PnL card** with red/green tie mood indicator
 - Watchlist screen
 - **Social sharing**: share current portfolio snapshot via native share sheet
 - Price alerts placeholder screen (UI stub)
