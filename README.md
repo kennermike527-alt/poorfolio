@@ -4,10 +4,12 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 
 ## What v1 includes
 
-- Manual portfolio entries (symbol, amount, buy price)
-- Live prices for BTC / ETH / SOL (CoinGecko)
+- Manual portfolio entries (coin, amount, buy price)
+- Search + add **any coin** from open market catalog (CoinGecko-backed, CoinMarketCap-style coverage)
+- Live prices + 24h change for tracked coins
 - Portfolio value + PnL summary
-- Watchlist screen with 24h change
+- Watchlist screen
+- **Social sharing**: share current portfolio snapshot via native share sheet
 - Price alerts placeholder screen (UI stub)
 - Ad placeholders:
   - banner placeholder blocks

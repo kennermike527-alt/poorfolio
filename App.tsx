@@ -5,6 +5,7 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -13,23 +14,29 @@ import {
 
 type Screen = 'portfolio' | 'watchlist' | 'alerts';
 
-type Holding = {
+type CoinRef = {
   id: string;
   symbol: string;
+  name: string;
+};
+
+type Holding = {
+  id: string;
+  coinId: string;
+  symbol: string;
+  name: string;
   amount: number;
   buyPrice: number;
 };
 
-type PriceMap = Record<string, number>;
-type ChangeMap = Record<string, number>;
+type PriceMap = Record<string, number>; // key: coinId
+type ChangeMap = Record<string, number>; // key: coinId
 
-const ASSETS = [
-  { symbol: 'BTC', coingeckoId: 'bitcoin' },
-  { symbol: 'ETH', coingeckoId: 'ethereum' },
-  { symbol: 'SOL', coingeckoId: 'solana' },
+const DEFAULT_COINS: CoinRef[] = [
+  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
+  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum' },
+  { id: 'solana', symbol: 'SOL', name: 'Solana' },
 ];
-
-const symbolToId = Object.fromEntries(ASSETS.map((a) => [a.symbol, a.coingeckoId]));
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('portfolio');
@@ -39,19 +46,81 @@ export default function App() {
   const [amountInput, setAmountInput] = useState('');
   const [buyPriceInput, setBuyPriceInput] = useState('');
 
+  const [coinCatalog, setCoinCatalog] = useState<CoinRef[]>(DEFAULT_COINS);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [coinQuery, setCoinQuery] = useState('');
+  const [selectedCoin, setSelectedCoin] = useState<CoinRef | null>(DEFAULT_COINS[0]);
+
   const [prices, setPrices] = useState<PriceMap>({});
   const [changes, setChanges] = useState<ChangeMap>({});
   const [loading, setLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<string>('never');
 
   useEffect(() => {
-    void refreshPrices();
+    void loadCoinCatalog();
   }, []);
+
+  useEffect(() => {
+    void refreshPrices();
+  }, [holdings]);
+
+  const trackedCoins = useMemo(() => {
+    const map = new Map<string, CoinRef>();
+    for (const c of DEFAULT_COINS) map.set(c.id, c);
+    for (const h of holdings) map.set(h.coinId, { id: h.coinId, symbol: h.symbol, name: h.name });
+    return Array.from(map.values());
+  }, [holdings]);
+
+  const filteredCoins = useMemo(() => {
+    const q = coinQuery.trim().toLowerCase();
+    if (!q) return [];
+    return coinCatalog
+      .filter((c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q))
+      .slice(0, 12);
+  }, [coinCatalog, coinQuery]);
+
+  const loadCoinCatalog = async () => {
+    setCatalogLoading(true);
+    try {
+      // CoinGecko list is used as open catalog fallback to emulate "any-coin" support without API keys.
+      const res = await fetch('https://api.coingecko.com/api/v3/coins/list?include_platform=false');
+      const data = (await res.json()) as Array<{ id: string; symbol: string; name: string }>;
+
+      if (Array.isArray(data) && data.length > 0) {
+        const mapped: CoinRef[] = data
+          .filter((x) => x.id && x.symbol && x.name)
+          .map((x) => ({ id: x.id, symbol: x.symbol.toUpperCase(), name: x.name }));
+        setCoinCatalog(mapped);
+      }
+    } catch (err) {
+      console.warn(err);
+      Alert.alert('Coin catalog fallback', 'Could not load full catalog; default coins still work.');
+    } finally {
+      setCatalogLoading(false);
+    }
+  };
+
+  const resolveCoin = (symbolOrQuery: string): CoinRef | null => {
+    const s = symbolOrQuery.trim().toLowerCase();
+    if (!s) return null;
+
+    // Exact symbol first
+    const exactSym = coinCatalog.find((c) => c.symbol.toLowerCase() === s);
+    if (exactSym) return exactSym;
+
+    // Exact id / name
+    const exactId = coinCatalog.find((c) => c.id.toLowerCase() === s || c.name.toLowerCase() === s);
+    if (exactId) return exactId;
+
+    // Starts-with fallback
+    const prefix = coinCatalog.find((c) => c.symbol.toLowerCase().startsWith(s) || c.name.toLowerCase().startsWith(s));
+    return prefix ?? null;
+  };
 
   const refreshPrices = async () => {
     setLoading(true);
     try {
-      const ids = ASSETS.map((a) => a.coingeckoId).join(',');
+      const ids = trackedCoins.map((c) => c.id).join(',');
       const url = `https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`;
       const res = await fetch(url);
       const data = await res.json();
@@ -59,9 +128,9 @@ export default function App() {
       const nextPrices: PriceMap = {};
       const nextChanges: ChangeMap = {};
 
-      for (const asset of ASSETS) {
-        nextPrices[asset.symbol] = Number(data?.[asset.coingeckoId]?.usd ?? 0);
-        nextChanges[asset.symbol] = Number(data?.[asset.coingeckoId]?.usd_24h_change ?? 0);
+      for (const coin of trackedCoins) {
+        nextPrices[coin.id] = Number(data?.[coin.id]?.usd ?? 0);
+        nextChanges[coin.id] = Number(data?.[coin.id]?.usd_24h_change ?? 0);
       }
 
       setPrices(nextPrices);
@@ -76,14 +145,9 @@ export default function App() {
   };
 
   const addHolding = () => {
-    const symbol = symbolInput.trim().toUpperCase();
     const amount = Number(amountInput);
     const buyPrice = Number(buyPriceInput);
 
-    if (!symbol) {
-      Alert.alert('Missing symbol', 'Add a symbol like BTC, ETH, or SOL.');
-      return;
-    }
     if (!Number.isFinite(amount) || amount <= 0) {
       Alert.alert('Invalid amount', 'Amount must be a number > 0.');
       return;
@@ -93,9 +157,17 @@ export default function App() {
       return;
     }
 
+    const coin = selectedCoin ?? resolveCoin(symbolInput);
+    if (!coin) {
+      Alert.alert('Coin not found', 'Use search and pick a coin first.');
+      return;
+    }
+
     const next: Holding = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      symbol,
+      coinId: coin.id,
+      symbol: coin.symbol,
+      name: coin.name,
       amount,
       buyPrice,
     };
@@ -103,6 +175,7 @@ export default function App() {
     setHoldings((prev) => [next, ...prev]);
     setAmountInput('');
     setBuyPriceInput('');
+    setCoinQuery('');
   };
 
   const removeHolding = (id: string) => {
@@ -114,7 +187,7 @@ export default function App() {
     let currentValue = 0;
 
     for (const h of holdings) {
-      const px = prices[h.symbol] ?? 0;
+      const px = prices[h.coinId] ?? 0;
       costBasis += h.amount * h.buyPrice;
       currentValue += h.amount * px;
     }
@@ -125,14 +198,72 @@ export default function App() {
     return { costBasis, currentValue, pnl, pnlPct };
   }, [holdings, prices]);
 
+  const sharePortfolio = async () => {
+    try {
+      const lines: string[] = [];
+      lines.push('Poorfolio Snapshot');
+      lines.push(`Value: $${summary.currentValue.toFixed(2)}`);
+      lines.push(`PnL: $${summary.pnl.toFixed(2)} (${summary.pnlPct.toFixed(2)}%)`);
+      lines.push('Holdings:');
+
+      if (holdings.length === 0) {
+        lines.push('- none');
+      } else {
+        for (const h of holdings.slice(0, 12)) {
+          const px = prices[h.coinId] ?? 0;
+          const val = h.amount * px;
+          lines.push(`- ${h.symbol}: ${h.amount} | now $${px.toFixed(2)} | value $${val.toFixed(2)}`);
+        }
+        if (holdings.length > 12) lines.push(`- +${holdings.length - 12} more`);
+      }
+
+      await Share.share({ message: lines.join('\n') });
+    } catch (err) {
+      console.warn(err);
+      Alert.alert('Share failed', 'Could not open share sheet.');
+    }
+  };
+
   const renderPortfolio = () => (
     <>
-      <Text style={styles.sectionTitle}>Add position</Text>
+      <Text style={styles.sectionTitle}>Add position (any coin)</Text>
       <View style={styles.card}>
+        <Text style={styles.muted}>
+          Search coins (CoinMarketCap-style universe via CoinGecko catalog).
+        </Text>
+
+        <TextInput
+          value={coinQuery}
+          onChangeText={setCoinQuery}
+          placeholder="Search coin (e.g. pepe, sui, doge)"
+          style={styles.input}
+        />
+
+        {catalogLoading && <Text style={styles.muted}>Loading coin catalog...</Text>}
+
+        {filteredCoins.length > 0 && (
+          <View style={styles.suggestionWrap}>
+            {filteredCoins.map((coin) => (
+              <Pressable
+                key={coin.id}
+                style={[styles.suggestionChip, selectedCoin?.id === coin.id && styles.suggestionChipActive]}
+                onPress={() => {
+                  setSelectedCoin(coin);
+                  setSymbolInput(coin.symbol);
+                  setCoinQuery(`${coin.name} (${coin.symbol})`);
+                }}
+              >
+                <Text style={styles.suggestionText}>{coin.name}</Text>
+                <Text style={styles.muted}>{coin.symbol}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
         <TextInput
           value={symbolInput}
           onChangeText={setSymbolInput}
-          placeholder="Symbol (BTC)"
+          placeholder="Fallback symbol (BTC)"
           autoCapitalize="characters"
           style={styles.input}
         />
@@ -151,7 +282,7 @@ export default function App() {
           style={styles.input}
         />
         <Pressable style={styles.button} onPress={addHolding}>
-          <Text style={styles.buttonText}>Add</Text>
+          <Text style={styles.buttonText}>Add position</Text>
         </Pressable>
       </View>
 
@@ -162,6 +293,10 @@ export default function App() {
         <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
           PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
         </Text>
+
+        <Pressable style={[styles.button, { marginTop: 10 }]} onPress={sharePortfolio}>
+          <Text style={styles.buttonText}>Share portfolio snapshot</Text>
+        </Pressable>
       </View>
 
       {holdings.length === 0 ? (
@@ -170,17 +305,19 @@ export default function App() {
         </View>
       ) : (
         holdings.map((h) => {
-          const px = prices[h.symbol] ?? 0;
+          const px = prices[h.coinId] ?? 0;
           const val = h.amount * px;
           const cost = h.amount * h.buyPrice;
           const pnl = val - cost;
           return (
             <View key={h.id} style={styles.holdingCard}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.holdingTitle}>{h.symbol}</Text>
+                <Text style={styles.holdingTitle}>
+                  {h.name} ({h.symbol})
+                </Text>
                 <Text style={styles.muted}>Amount: {h.amount}</Text>
-                <Text style={styles.muted}>Buy: ${h.buyPrice.toFixed(2)}</Text>
-                <Text style={styles.muted}>Now: ${px.toFixed(2)}</Text>
+                <Text style={styles.muted}>Buy: ${h.buyPrice.toFixed(4)}</Text>
+                <Text style={styles.muted}>Now: ${px.toFixed(4)}</Text>
                 <Text style={pnl >= 0 ? styles.green : styles.red}>PnL: ${pnl.toFixed(2)}</Text>
               </View>
               <Pressable onPress={() => removeHolding(h.id)} style={styles.deleteButton}>
@@ -200,13 +337,15 @@ export default function App() {
   const renderWatchlist = () => (
     <>
       <Text style={styles.sectionTitle}>Watchlist</Text>
-      {ASSETS.map((a) => {
-        const px = prices[a.symbol] ?? 0;
-        const ch = changes[a.symbol] ?? 0;
+      {trackedCoins.map((coin) => {
+        const px = prices[coin.id] ?? 0;
+        const ch = changes[coin.id] ?? 0;
         return (
-          <View key={a.symbol} style={styles.card}>
-            <Text style={styles.holdingTitle}>{a.symbol}</Text>
-            <Text style={styles.metric}>Price: ${px.toFixed(2)}</Text>
+          <View key={coin.id} style={styles.card}>
+            <Text style={styles.holdingTitle}>
+              {coin.name} ({coin.symbol})
+            </Text>
+            <Text style={styles.metric}>Price: ${px.toFixed(4)}</Text>
             <Text style={[styles.metric, ch >= 0 ? styles.green : styles.red]}>
               24h: {ch.toFixed(2)}%
             </Text>
@@ -367,4 +506,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#0f172a',
   },
   adText: { color: '#93c5fd', fontWeight: '700' },
+  suggestionWrap: {
+    gap: 6,
+    marginVertical: 4,
+    maxHeight: 220,
+  },
+  suggestionChip: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: '#0f172a',
+  },
+  suggestionChipActive: {
+    borderColor: '#3b82f6',
+    backgroundColor: '#172554',
+  },
+  suggestionText: {
+    color: '#e2e8f0',
+    fontWeight: '700',
+  },
 });
