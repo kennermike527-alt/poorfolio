@@ -394,7 +394,6 @@ export default function App() {
           <View style={styles.wojakShirt} />
           <View style={[styles.wojakTie, { borderTopColor: tie }]} />
         </View>
-        <Text style={[styles.wojakLabel, { color: tie }]}>{isUp ? 'GREEN WOJAK' : 'RED WOJAK'}</Text>
       </View>
     );
   };
