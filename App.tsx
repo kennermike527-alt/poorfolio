@@ -838,12 +838,6 @@ const styles = StyleSheet.create({
     borderRightColor: 'transparent',
     marginTop: -1,
   },
-  wojakLabel: {
-    marginTop: 4,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
   chartWrap: {
     height: 120,
     marginTop: 8,
@@ -871,3 +865,4 @@ const styles = StyleSheet.create({
     gap: 6,
   },
 });
+
