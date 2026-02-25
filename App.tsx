@@ -27,16 +27,61 @@ type Holding = {
   name: string;
   amount: number;
   buyPrice: number;
+  buyDate: string; // YYYY-MM-DD
 };
 
 type PriceMap = Record<string, number>; // key: coinId
 type ChangeMap = Record<string, number>; // key: coinId
+
+type HistoryPoint = {
+  date: string;
+  label: string;
+  value: number;
+};
 
 const DEFAULT_COINS: CoinRef[] = [
   { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
   { id: 'ethereum', symbol: 'ETH', name: 'Ethereum' },
   { id: 'solana', symbol: 'SOL', name: 'Solana' },
 ];
+
+const todayYmd = () => new Date().toISOString().slice(0, 10);
+
+const parseYmd = (s: string): Date | null => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo, d));
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt;
+};
+
+const toYmd = (d: Date): string =>
+  `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+
+const daysBetween = (a: Date, b: Date): number => {
+  const ms = Math.abs(b.getTime() - a.getTime());
+  return Math.max(1, Math.ceil(ms / (24 * 60 * 60 * 1000)));
+};
+
+const labelFromYmd = (s: string): string => {
+  const dt = parseYmd(s);
+  if (!dt) return s;
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${m}/${d}`;
+};
+
+function findPriceAtOrBefore(series: Array<{ date: string; price: number }>, ymd: string): number {
+  let out = 0;
+  for (const row of series) {
+    if (row.date <= ymd) out = row.price;
+    else break;
+  }
+  return out;
+}
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('portfolio');
@@ -45,6 +90,7 @@ export default function App() {
   const [symbolInput, setSymbolInput] = useState('BTC');
   const [amountInput, setAmountInput] = useState('');
   const [buyPriceInput, setBuyPriceInput] = useState('');
+  const [buyDateInput, setBuyDateInput] = useState(todayYmd());
 
   const [coinCatalog, setCoinCatalog] = useState<CoinRef[]>(DEFAULT_COINS);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -56,13 +102,8 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<string>('never');
 
-  useEffect(() => {
-    void loadCoinCatalog();
-  }, []);
-
-  useEffect(() => {
-    void refreshPrices();
-  }, [holdings]);
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const trackedCoins = useMemo(() => {
     const map = new Map<string, CoinRef>();
@@ -79,13 +120,45 @@ export default function App() {
       .slice(0, 12);
   }, [coinCatalog, coinQuery]);
 
+  const summary = useMemo(() => {
+    let costBasis = 0;
+    let currentValue = 0;
+
+    for (const h of holdings) {
+      const px = prices[h.coinId] ?? 0;
+      costBasis += h.amount * h.buyPrice;
+      currentValue += h.amount * px;
+    }
+
+    const pnl = currentValue - costBasis;
+    const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
+
+    return { costBasis, currentValue, pnl, pnlPct };
+  }, [holdings, prices]);
+
+  const chartMeta = useMemo(() => {
+    if (history.length === 0) return null;
+    const vals = history.map((h) => h.value);
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    return { min, max, range: Math.max(1e-6, max - min) };
+  }, [history]);
+
+  useEffect(() => {
+    void loadCoinCatalog();
+  }, []);
+
+  useEffect(() => {
+    void refreshAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holdings]);
+
   const loadCoinCatalog = async () => {
     setCatalogLoading(true);
     try {
-      // CoinGecko list is used as open catalog fallback to emulate "any-coin" support without API keys.
+      // Open catalog (CoinGecko list) for broad "any coin" support.
       const res = await fetch('https://api.coingecko.com/api/v3/coins/list?include_platform=false');
       const data = (await res.json()) as Array<{ id: string; symbol: string; name: string }>;
-
       if (Array.isArray(data) && data.length > 0) {
         const mapped: CoinRef[] = data
           .filter((x) => x.id && x.symbol && x.name)
@@ -104,15 +177,12 @@ export default function App() {
     const s = symbolOrQuery.trim().toLowerCase();
     if (!s) return null;
 
-    // Exact symbol first
     const exactSym = coinCatalog.find((c) => c.symbol.toLowerCase() === s);
     if (exactSym) return exactSym;
 
-    // Exact id / name
     const exactId = coinCatalog.find((c) => c.id.toLowerCase() === s || c.name.toLowerCase() === s);
     if (exactId) return exactId;
 
-    // Starts-with fallback
     const prefix = coinCatalog.find((c) => c.symbol.toLowerCase().startsWith(s) || c.name.toLowerCase().startsWith(s));
     return prefix ?? null;
   };
@@ -144,6 +214,97 @@ export default function App() {
     }
   };
 
+  const refreshHistory = async () => {
+    if (holdings.length === 0) {
+      setHistory([]);
+      return;
+    }
+
+    setHistoryLoading(true);
+    try {
+      let minDate = parseYmd(holdings[0].buyDate) ?? new Date();
+      for (const h of holdings) {
+        const d = parseYmd(h.buyDate);
+        if (d && d < minDate) minDate = d;
+      }
+
+      const now = new Date();
+      const days = Math.min(730, Math.max(2, daysBetween(minDate, now) + 2));
+
+      const ids = Array.from(new Set(holdings.map((h) => h.coinId)));
+      const coinSeries: Record<string, Array<{ date: string; price: number }>> = {};
+
+      await Promise.all(
+        ids.map(async (id) => {
+          try {
+            const url = `https://api.coingecko.com/api/v3/coins/${id}/market_chart?vs_currency=usd&days=${days}&interval=daily`;
+            const res = await fetch(url);
+            const data = await res.json();
+            const arr = Array.isArray(data?.prices) ? data.prices : [];
+
+            const byDate = new Map<string, number>();
+            for (const row of arr) {
+              const ts = Number(row?.[0]);
+              const px = Number(row?.[1]);
+              if (!Number.isFinite(ts) || !Number.isFinite(px)) continue;
+              const ymd = toYmd(new Date(ts));
+              byDate.set(ymd, px);
+            }
+
+            const sorted = Array.from(byDate.entries())
+              .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+              .map(([date, price]) => ({ date, price }));
+
+            coinSeries[id] = sorted;
+          } catch {
+            coinSeries[id] = [];
+          }
+        })
+      );
+
+      const fullDates: string[] = [];
+      const cursor = new Date(Date.UTC(minDate.getUTCFullYear(), minDate.getUTCMonth(), minDate.getUTCDate()));
+      const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      while (cursor <= today) {
+        fullDates.push(toYmd(cursor));
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+      }
+
+      const step = Math.max(1, Math.ceil(fullDates.length / 48));
+      const sampledDates = fullDates.filter((_, i) => i % step === 0 || i === fullDates.length - 1);
+
+      const points: HistoryPoint[] = sampledDates.map((date) => {
+        let value = 0;
+        for (const h of holdings) {
+          if (h.buyDate > date) continue;
+          const series = coinSeries[h.coinId] ?? [];
+          const px = findPriceAtOrBefore(series, date) || prices[h.coinId] || h.buyPrice;
+          value += h.amount * px;
+        }
+        return { date, label: labelFromYmd(date), value };
+      });
+
+      setHistory(points);
+    } catch (err) {
+      console.warn(err);
+      Alert.alert('History fetch issue', 'Using simplified chart fallback.');
+      // fallback chart
+      const valueNow = summary.currentValue;
+      const valueStart = summary.costBasis;
+      setHistory([
+        { date: holdings[0]?.buyDate ?? todayYmd(), label: 'Start', value: valueStart },
+        { date: todayYmd(), label: 'Now', value: valueNow },
+      ]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const refreshAll = async () => {
+    await refreshPrices();
+    await refreshHistory();
+  };
+
   const addHolding = () => {
     const amount = Number(amountInput);
     const buyPrice = Number(buyPriceInput);
@@ -154,6 +315,12 @@ export default function App() {
     }
     if (!Number.isFinite(buyPrice) || buyPrice <= 0) {
       Alert.alert('Invalid buy price', 'Buy price must be a number > 0.');
+      return;
+    }
+
+    const buyDate = buyDateInput.trim();
+    if (!parseYmd(buyDate)) {
+      Alert.alert('Invalid date', 'Use YYYY-MM-DD (example: 2026-02-25).');
       return;
     }
 
@@ -170,33 +337,19 @@ export default function App() {
       name: coin.name,
       amount,
       buyPrice,
+      buyDate,
     };
 
     setHoldings((prev) => [next, ...prev]);
     setAmountInput('');
     setBuyPriceInput('');
+    setBuyDateInput(todayYmd());
     setCoinQuery('');
   };
 
   const removeHolding = (id: string) => {
     setHoldings((prev) => prev.filter((h) => h.id !== id));
   };
-
-  const summary = useMemo(() => {
-    let costBasis = 0;
-    let currentValue = 0;
-
-    for (const h of holdings) {
-      const px = prices[h.coinId] ?? 0;
-      costBasis += h.amount * h.buyPrice;
-      currentValue += h.amount * px;
-    }
-
-    const pnl = currentValue - costBasis;
-    const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
-
-    return { costBasis, currentValue, pnl, pnlPct };
-  }, [holdings, prices]);
 
   const sharePortfolio = async () => {
     try {
@@ -212,7 +365,7 @@ export default function App() {
         for (const h of holdings.slice(0, 12)) {
           const px = prices[h.coinId] ?? 0;
           const val = h.amount * px;
-          lines.push(`- ${h.symbol}: ${h.amount} | now $${px.toFixed(2)} | value $${val.toFixed(2)}`);
+          lines.push(`- ${h.symbol}: ${h.amount} | now $${px.toFixed(4)} | value $${val.toFixed(2)} | buy ${h.buyDate}`);
         }
         if (holdings.length > 12) lines.push(`- +${holdings.length - 12} more`);
       }
@@ -224,13 +377,64 @@ export default function App() {
     }
   };
 
+  const renderGrowthCard = () => (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Portfolio growth</Text>
+      <Text style={styles.metric}>Current value: ${summary.currentValue.toFixed(2)}</Text>
+      <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
+      <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
+        PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
+      </Text>
+
+      {historyLoading ? (
+        <View style={styles.chartLoading}>
+          <ActivityIndicator color="#93c5fd" />
+          <Text style={styles.muted}>Building growth chart…</Text>
+        </View>
+      ) : history.length === 0 || !chartMeta ? (
+        <Text style={styles.muted}>Add holdings to see growth chart.</Text>
+      ) : (
+        <>
+          <View style={styles.chartWrap}>
+            {history.map((p, idx) => {
+              const n = (p.value - chartMeta.min) / chartMeta.range;
+              const h = Math.max(6, Math.round(n * 100));
+              const isLast = idx === history.length - 1;
+              return (
+                <View
+                  key={`${p.date}-${idx}`}
+                  style={[
+                    styles.chartBar,
+                    {
+                      height: h,
+                      backgroundColor: isLast ? '#3b82f6' : '#334155',
+                    },
+                  ]}
+                />
+              );
+            })}
+          </View>
+          <View style={styles.chartLegendRow}>
+            <Text style={styles.muted}>{history[0]?.label ?? '-'}</Text>
+            <Text style={styles.muted}>{history[Math.floor(history.length / 2)]?.label ?? '-'}</Text>
+            <Text style={styles.muted}>{history[history.length - 1]?.label ?? '-'}</Text>
+          </View>
+        </>
+      )}
+
+      <Pressable style={[styles.button, { marginTop: 10 }]} onPress={sharePortfolio}>
+        <Text style={styles.buttonText}>Share portfolio snapshot</Text>
+      </Pressable>
+    </View>
+  );
+
   const renderPortfolio = () => (
     <>
+      {renderGrowthCard()}
+
       <Text style={styles.sectionTitle}>Add position (any coin)</Text>
       <View style={styles.card}>
-        <Text style={styles.muted}>
-          Search coins (CoinMarketCap-style universe via CoinGecko catalog).
-        </Text>
+        <Text style={styles.muted}>Search coins (CoinMarketCap-style universe via open coin catalog).</Text>
 
         <TextInput
           value={coinQuery}
@@ -281,24 +485,18 @@ export default function App() {
           keyboardType="decimal-pad"
           style={styles.input}
         />
+        <TextInput
+          value={buyDateInput}
+          onChangeText={setBuyDateInput}
+          placeholder="Buy date YYYY-MM-DD"
+          style={styles.input}
+        />
         <Pressable style={styles.button} onPress={addHolding}>
           <Text style={styles.buttonText}>Add position</Text>
         </Pressable>
       </View>
 
-      <Text style={styles.sectionTitle}>Portfolio</Text>
-      <View style={styles.card}>
-        <Text style={styles.metric}>Current value: ${summary.currentValue.toFixed(2)}</Text>
-        <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
-        <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
-          PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
-        </Text>
-
-        <Pressable style={[styles.button, { marginTop: 10 }]} onPress={sharePortfolio}>
-          <Text style={styles.buttonText}>Share portfolio snapshot</Text>
-        </Pressable>
-      </View>
-
+      <Text style={styles.sectionTitle}>Holdings</Text>
       {holdings.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.muted}>No holdings yet. Add your first position above.</Text>
@@ -315,6 +513,7 @@ export default function App() {
                 <Text style={styles.holdingTitle}>
                   {h.name} ({h.symbol})
                 </Text>
+                <Text style={styles.muted}>Buy date: {h.buyDate}</Text>
                 <Text style={styles.muted}>Amount: {h.amount}</Text>
                 <Text style={styles.muted}>Buy: ${h.buyPrice.toFixed(4)}</Text>
                 <Text style={styles.muted}>Now: ${px.toFixed(4)}</Text>
@@ -385,7 +584,7 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
         <Text style={styles.title}>Poorfolio</Text>
-        <Pressable style={styles.refresh} onPress={refreshPrices}>
+        <Pressable style={styles.refresh} onPress={refreshAll}>
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.refreshText}>Refresh</Text>}
         </Pressable>
       </View>
@@ -447,7 +646,7 @@ const styles = StyleSheet.create({
   tabText: { color: '#94a3b8', fontWeight: '700', fontSize: 12 },
   tabTextActive: { color: '#e2e8f0' },
   content: { padding: 16, gap: 10, paddingBottom: 28 },
-  sectionTitle: { color: '#e2e8f0', fontSize: 18, fontWeight: '700', marginTop: 6 },
+  sectionTitle: { color: '#e2e8f0', fontSize: 18, fontWeight: '700', marginTop: 2 },
   card: {
     backgroundColor: '#111827',
     borderColor: '#1f2937',
@@ -526,5 +725,31 @@ const styles = StyleSheet.create({
   suggestionText: {
     color: '#e2e8f0',
     fontWeight: '700',
+  },
+  chartWrap: {
+    height: 120,
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2,
+    backgroundColor: '#0f172a',
+    borderRadius: 8,
+    padding: 8,
+  },
+  chartBar: {
+    flex: 1,
+    borderRadius: 2,
+    minWidth: 2,
+  },
+  chartLegendRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  chartLoading: {
+    height: 90,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
 });
