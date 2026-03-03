@@ -179,6 +179,21 @@ export default function App() {
           setSavedUser(parsed);
           setEmailInput(parsed.email);
         }
+      } else {
+        const autoUser: AppUser = {
+          email: 'autoboot@poorfolio.app',
+          password: 'Poorfolio!123',
+          createdAt: new Date().toISOString(),
+        };
+        await Promise.all([
+          AsyncStorage.setItem(STORAGE_USER, JSON.stringify(autoUser)),
+          AsyncStorage.setItem(STORAGE_SESSION, '1'),
+        ]);
+        setSavedUser(autoUser);
+        setEmailInput(autoUser.email);
+        setPasswordInput(autoUser.password);
+        setConfirmInput(autoUser.password);
+        setIsAuthed(true);
       }
 
       if (holdingsRaw) {
@@ -186,7 +201,9 @@ export default function App() {
         if (Array.isArray(parsed)) setHoldings(parsed);
       }
 
-      setIsAuthed(sessionRaw === '1');
+      if (userRaw) {
+        setIsAuthed(sessionRaw === '1');
+      }
     } catch (err) {
       console.warn(err);
       setIsAuthed(false);
