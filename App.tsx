@@ -549,82 +549,123 @@ export default function App() {
     }
   };
 
-  const renderWojak = () => {
-    const isUp = summary.pnl >= 0;
-    const tie = isUp ? '#16a34a' : '#dc2626';
+  const mood = useMemo(() => {
+    if (summary.pnlPct >= 12) return 'giga';
+    if (summary.pnlPct >= 0) return 'coping';
+    return 'doomer';
+  }, [summary.pnlPct]);
+
+  const renderWojakPack = () => {
+    const cards = [
+      { key: 'giga', emoji: '😎', label: 'Giga', hint: 'up only' },
+      { key: 'coping', emoji: '😬', label: 'Coping', hint: 'sideways' },
+      { key: 'doomer', emoji: '😭', label: 'Doomer', hint: 'drawdown' },
+    ] as const;
+
     return (
-      <View style={styles.wojakWrap}>
-        <View style={styles.wojakHead}>
-          <View style={styles.wojakHair} />
-          <View style={styles.wojakEyeRow}>
-            <View style={styles.wojakEye} />
-            <View style={styles.wojakEye} />
-          </View>
-          <View style={[styles.wojakMouthBase, isUp ? styles.wojakSmile : styles.wojakFrown]} />
-        </View>
-        <View style={styles.wojakBody}>
-          <View style={styles.wojakShirt} />
-          <View style={[styles.wojakTie, { borderTopColor: tie }]} />
-        </View>
+      <View style={styles.wojakPackWrap}>
+        {cards.map((c) => {
+          const active = mood === c.key;
+          return (
+            <View key={c.key} style={[styles.wojakCard, active && styles.wojakCardActive]}>
+              <Text style={styles.wojakEmoji}>{c.emoji}</Text>
+              <Text style={[styles.wojakLabel, active && styles.wojakLabelActive]}>{c.label}</Text>
+              <Text style={styles.wojakHint}>{c.hint}</Text>
+            </View>
+          );
+        })}
       </View>
     );
   };
 
-  const renderGrowthCard = () => (
-    <View style={[styles.card, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}>
-      <View style={styles.summaryRow}>
-        <View style={styles.summaryLeft}>
-          <Text style={styles.sectionTitle}>Portfolio growth</Text>
-          <Text style={styles.metric}>Current value: ${summary.currentValue.toFixed(2)}</Text>
-          <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
-          <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
-            PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
-          </Text>
+  const renderGrowthCard = () => {
+    const topAlloc = holdings
+      .map((h) => {
+        const px = prices[h.coinId] ?? 0;
+        const value = h.amount * px;
+        return {
+          id: h.id,
+          symbol: h.symbol,
+          value,
+          share: summary.currentValue > 0 ? value / summary.currentValue : 0,
+        };
+      })
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 4);
+
+    return (
+      <View style={[styles.card, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}>
+        <View style={styles.summaryRow}>
+          <View style={styles.summaryLeft}>
+            <Text style={styles.dashboardLabel}>Blockfolio-style dashboard</Text>
+            <Text style={styles.metricBig}>${summary.currentValue.toFixed(2)}</Text>
+            <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
+            <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
+              PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
+            </Text>
+            <Text style={styles.muted}>Positions: {holdings.length} · Coins tracked: {trackedCoins.length}</Text>
+          </View>
         </View>
-        {renderWojak()}
+
+        {renderWojakPack()}
+
+        {historyLoading ? (
+          <View style={styles.chartLoading}>
+            <ActivityIndicator color="#93c5fd" />
+            <Text style={styles.muted}>Building growth chart…</Text>
+          </View>
+        ) : history.length === 0 || !chartMeta ? (
+          <Text style={styles.muted}>Add holdings to see growth chart.</Text>
+        ) : (
+          <>
+            <View style={styles.chartWrap}>
+              {history.map((p, idx) => {
+                const n = (p.value - chartMeta.min) / chartMeta.range;
+                const h = Math.max(6, Math.round(n * 100));
+                const isLast = idx === history.length - 1;
+                return (
+                  <View
+                    key={`${p.date}-${idx}`}
+                    style={[
+                      styles.chartBar,
+                      {
+                        height: h,
+                        backgroundColor: isLast ? (summary.pnl >= 0 ? '#16a34a' : '#dc2626') : '#334155',
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+            <View style={styles.chartLegendRow}>
+              <Text style={styles.muted}>{history[0]?.label ?? '-'}</Text>
+              <Text style={styles.muted}>{history[Math.floor(history.length / 2)]?.label ?? '-'}</Text>
+              <Text style={styles.muted}>{history[history.length - 1]?.label ?? '-'}</Text>
+            </View>
+          </>
+        )}
+
+        {topAlloc.length > 0 && (
+          <View style={styles.allocWrap}>
+            <Text style={styles.sectionTitle}>Top allocation</Text>
+            {topAlloc.map((a) => (
+              <View key={a.id} style={styles.allocRow}>
+                <Text style={styles.allocLabel}>{a.symbol}</Text>
+                <View style={styles.allocBarTrack}>
+                  <View style={[styles.allocBarFill, { width: `${Math.max(5, Math.round(a.share * 100))}%` }]} />
+                </View>
+                <Text style={styles.allocPct}>{(a.share * 100).toFixed(1)}%</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        <Pressable style={[styles.button, { marginTop: 10 }]} onPress={sharePortfolio}>
+          <Text style={styles.buttonText}>Share portfolio snapshot</Text>
+        </Pressable>
       </View>
-
-      {historyLoading ? (
-        <View style={styles.chartLoading}>
-          <ActivityIndicator color="#93c5fd" />
-          <Text style={styles.muted}>Building growth chart…</Text>
-        </View>
-      ) : history.length === 0 || !chartMeta ? (
-        <Text style={styles.muted}>Add holdings to see growth chart.</Text>
-      ) : (
-        <>
-          <View style={styles.chartWrap}>
-            {history.map((p, idx) => {
-              const n = (p.value - chartMeta.min) / chartMeta.range;
-              const h = Math.max(6, Math.round(n * 100));
-              const isLast = idx === history.length - 1;
-              return (
-                <View
-                  key={`${p.date}-${idx}`}
-                  style={[
-                    styles.chartBar,
-                    {
-                      height: h,
-                      backgroundColor: isLast ? (summary.pnl >= 0 ? '#16a34a' : '#dc2626') : '#334155',
-                    },
-                  ]}
-                />
-              );
-            })}
-          </View>
-          <View style={styles.chartLegendRow}>
-            <Text style={styles.muted}>{history[0]?.label ?? '-'}</Text>
-            <Text style={styles.muted}>{history[Math.floor(history.length / 2)]?.label ?? '-'}</Text>
-            <Text style={styles.muted}>{history[history.length - 1]?.label ?? '-'}</Text>
-          </View>
-        </>
-      )}
-
-      <Pressable style={[styles.button, { marginTop: 10 }]} onPress={sharePortfolio}>
-        <Text style={styles.buttonText}>Share portfolio snapshot</Text>
-      </Pressable>
-    </View>
-  );
+    );
+  };
 
   const renderPortfolio = () => (
     <>
@@ -702,6 +743,7 @@ export default function App() {
       ) : (
         holdings.map((h) => {
           const px = prices[h.coinId] ?? 0;
+          const ch = changes[h.coinId] ?? 0;
           const val = h.amount * px;
           const cost = h.amount * h.buyPrice;
           const pnl = val - cost;
@@ -715,6 +757,7 @@ export default function App() {
                 <Text style={styles.muted}>Amount: {h.amount}</Text>
                 <Text style={styles.muted}>Buy: ${h.buyPrice.toFixed(4)}</Text>
                 <Text style={styles.muted}>Now: ${px.toFixed(4)}</Text>
+                <Text style={[styles.muted, ch >= 0 ? styles.green : styles.red]}>24h: {ch.toFixed(2)}%</Text>
                 <Text style={pnl >= 0 ? styles.green : styles.red}>PnL: ${pnl.toFixed(2)}</Text>
               </View>
               <Pressable onPress={() => removeHolding(h.id)} style={styles.deleteButton}>
@@ -962,6 +1005,8 @@ const styles = StyleSheet.create({
   tabTextActive: { color: '#e2e8f0' },
   content: { padding: 16, gap: 10, paddingBottom: 28 },
   sectionTitle: { color: '#e2e8f0', fontSize: 18, fontWeight: '700', marginTop: 2 },
+  dashboardLabel: { color: '#93c5fd', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
+  metricBig: { color: '#f8fafc', fontSize: 32, fontWeight: '800', marginTop: 2 },
   card: {
     backgroundColor: '#111827',
     borderColor: '#1f2937',
@@ -1066,75 +1111,72 @@ const styles = StyleSheet.create({
     color: '#e2e8f0',
     fontWeight: '700',
   },
-  wojakWrap: {
-    alignItems: 'center',
-    width: 96,
+  wojakPackWrap: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
   },
-  wojakHead: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    borderWidth: 2,
-    borderColor: '#e5e7eb',
-    backgroundColor: '#f8fafc',
+  wojakCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    paddingVertical: 8,
     alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#0f172a',
+  },
+  wojakCardActive: {
+    borderColor: '#60a5fa',
+    backgroundColor: '#172554',
+  },
+  wojakEmoji: {
+    fontSize: 20,
+    marginBottom: 2,
+  },
+  wojakLabel: {
+    color: '#cbd5e1',
+    fontWeight: '800',
+    fontSize: 12,
+  },
+  wojakLabelActive: {
+    color: '#dbeafe',
+  },
+  wojakHint: {
+    color: '#64748b',
+    fontSize: 11,
+    marginTop: 1,
+  },
+  allocWrap: {
+    marginTop: 8,
+    gap: 6,
+  },
+  allocRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  allocLabel: {
+    color: '#e2e8f0',
+    width: 46,
+    fontWeight: '700',
+  },
+  allocBarTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: '#1f2937',
     overflow: 'hidden',
   },
-  wojakHair: {
-    position: 'absolute',
-    top: 0,
-    width: 60,
-    height: 12,
-    backgroundColor: '#0f172a',
+  allocBarFill: {
+    height: '100%',
+    backgroundColor: '#3b82f6',
   },
-  wojakEyeRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 4,
-  },
-  wojakEye: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#0f172a',
-  },
-  wojakMouthBase: {
-    marginTop: 8,
-    width: 22,
-    height: 10,
-    borderColor: '#0f172a',
-  },
-  wojakSmile: {
-    borderBottomWidth: 2,
-    borderBottomLeftRadius: 10,
-    borderBottomRightRadius: 10,
-  },
-  wojakFrown: {
-    borderTopWidth: 2,
-    borderTopLeftRadius: 10,
-    borderTopRightRadius: 10,
-  },
-  wojakBody: {
-    marginTop: 2,
-    alignItems: 'center',
-  },
-  wojakShirt: {
-    width: 30,
-    height: 10,
-    backgroundColor: '#e5e7eb',
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
-  },
-  wojakTie: {
-    width: 0,
-    height: 0,
-    borderLeftWidth: 7,
-    borderRightWidth: 7,
-    borderTopWidth: 13,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    marginTop: -1,
+  allocPct: {
+    color: '#93c5fd',
+    width: 46,
+    textAlign: 'right',
+    fontWeight: '700',
+    fontSize: 12,
   },
   chartWrap: {
     height: 120,
