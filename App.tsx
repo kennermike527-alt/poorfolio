@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LinearGradient } from 'expo-linear-gradient';
 
 type Screen = 'portfolio' | 'watchlist' | 'alerts';
 
@@ -594,7 +595,12 @@ export default function App() {
       .slice(0, 4);
 
     return (
-      <View style={[styles.card, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}>
+      <LinearGradient
+        colors={summary.pnl >= 0 ? ['#052e16', '#14532d', '#0f172a'] : ['#3f0d0d', '#7f1d1d', '#0f172a']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.card, styles.heroGradient, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}
+      >
         <View style={styles.summaryRow}>
           <View style={styles.summaryLeft}>
             <Text style={styles.dashboardLabel}>Blockfolio-style dashboard</Text>
@@ -604,6 +610,21 @@ export default function App() {
               PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
             </Text>
             <Text style={styles.muted}>Positions: {holdings.length} · Coins tracked: {trackedCoins.length}</Text>
+          </View>
+        </View>
+
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiChip}>
+            <Text style={styles.kpiLabel}>Mood</Text>
+            <Text style={styles.kpiValue}>{mood.toUpperCase()}</Text>
+          </View>
+          <View style={styles.kpiChip}>
+            <Text style={styles.kpiLabel}>24h movers</Text>
+            <Text style={styles.kpiValue}>{Object.keys(changes).length}</Text>
+          </View>
+          <View style={styles.kpiChip}>
+            <Text style={styles.kpiLabel}>Refresh</Text>
+            <Text style={styles.kpiValue}>{lastRefresh === 'never' ? '—' : 'LIVE'}</Text>
           </View>
         </View>
 
@@ -663,7 +684,7 @@ export default function App() {
         <Pressable style={[styles.button, { marginTop: 10 }]} onPress={sharePortfolio}>
           <Text style={styles.buttonText}>Share portfolio snapshot</Text>
         </Pressable>
-      </View>
+      </LinearGradient>
     );
   };
 
@@ -1000,20 +1021,39 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     alignItems: 'center',
   },
-  tabActive: { backgroundColor: '#1e293b', borderColor: '#3b82f6' },
+  tabActive: { backgroundColor: '#172554', borderColor: '#60a5fa' },
   tabText: { color: '#94a3b8', fontWeight: '700', fontSize: 12 },
   tabTextActive: { color: '#e2e8f0' },
   content: { padding: 16, gap: 10, paddingBottom: 28 },
   sectionTitle: { color: '#e2e8f0', fontSize: 18, fontWeight: '700', marginTop: 2 },
   dashboardLabel: { color: '#93c5fd', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
   metricBig: { color: '#f8fafc', fontSize: 32, fontWeight: '800', marginTop: 2 },
+  kpiRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  kpiChip: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    backgroundColor: 'rgba(15,23,42,0.6)',
+  },
+  kpiLabel: { color: '#93c5fd', fontSize: 11, fontWeight: '700' },
+  kpiValue: { color: '#e2e8f0', fontSize: 12, fontWeight: '800', marginTop: 2 },
   card: {
     backgroundColor: '#111827',
     borderColor: '#1f2937',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 14,
     padding: 12,
     gap: 6,
+  },
+  heroGradient: {
+    shadowColor: '#0ea5e9',
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 5,
   },
   cardUp: {
     borderColor: '#14532d',
@@ -1042,10 +1082,15 @@ const styles = StyleSheet.create({
   },
   button: {
     backgroundColor: '#2563eb',
-    borderRadius: 8,
-    paddingVertical: 10,
+    borderRadius: 10,
+    paddingVertical: 11,
     alignItems: 'center',
     marginTop: 4,
+    shadowColor: '#2563eb',
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
   buttonText: { color: '#fff', fontWeight: '700' },
   ghostButton: {
