@@ -10,6 +10,7 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - Portfolio value + PnL summary
 - **Default top card growth graph** (portfolio history rebuilt from buy dates + historical coin prices)
 - Minimalist **Wojak-themed PnL card** with red/green tie mood indicator
+- Local auth gate (register/login) with optional auto-generated demo credentials
 - Watchlist screen
 - **Social sharing**: share current portfolio snapshot via native share sheet
 - Price alerts placeholder screen (UI stub)
@@ -33,8 +34,8 @@ npm start
 
 ## Notes
 
-- This MVP keeps data in memory (session only).
-- Next upgrade should add persistent storage (AsyncStorage/SQLite).
+- Holdings + local user/session are persisted with AsyncStorage.
+- Auth is local-only (no backend yet) to keep shipping flow fast.
 - Ads are placeholders only in v1 (ready spot for AdMob or another provider).
 
 ## App Store prep (already scaffolded)

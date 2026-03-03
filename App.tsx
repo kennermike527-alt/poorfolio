@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type Screen = 'portfolio' | 'watchlist' | 'alerts';
 
@@ -38,6 +39,18 @@ type HistoryPoint = {
   label: string;
   value: number;
 };
+
+type AuthMode = 'login' | 'register';
+
+type AppUser = {
+  email: string;
+  password: string;
+  createdAt: string;
+};
+
+const STORAGE_USER = 'poorfolio:user';
+const STORAGE_SESSION = 'poorfolio:session';
+const STORAGE_HOLDINGS = 'poorfolio:holdings';
 
 const DEFAULT_COINS: CoinRef[] = [
   { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
@@ -85,6 +98,14 @@ function findPriceAtOrBefore(series: Array<{ date: string; price: number }>, ymd
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('portfolio');
+
+  const [authReady, setAuthReady] = useState(false);
+  const [isAuthed, setIsAuthed] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>('register');
+  const [savedUser, setSavedUser] = useState<AppUser | null>(null);
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmInput, setConfirmInput] = useState('');
 
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [symbolInput, setSymbolInput] = useState('BTC');
@@ -144,14 +165,148 @@ export default function App() {
     return { min, max, range: Math.max(1e-6, max - min) };
   }, [history]);
 
+  const bootstrapSession = async () => {
+    try {
+      const [userRaw, sessionRaw, holdingsRaw] = await Promise.all([
+        AsyncStorage.getItem(STORAGE_USER),
+        AsyncStorage.getItem(STORAGE_SESSION),
+        AsyncStorage.getItem(STORAGE_HOLDINGS),
+      ]);
+
+      if (userRaw) {
+        const parsed = JSON.parse(userRaw) as AppUser;
+        if (parsed?.email && parsed?.password) {
+          setSavedUser(parsed);
+          setEmailInput(parsed.email);
+        }
+      }
+
+      if (holdingsRaw) {
+        const parsed = JSON.parse(holdingsRaw) as Holding[];
+        if (Array.isArray(parsed)) setHoldings(parsed);
+      }
+
+      setIsAuthed(sessionRaw === '1');
+    } catch (err) {
+      console.warn(err);
+      setIsAuthed(false);
+    } finally {
+      setAuthReady(true);
+    }
+  };
+
+  const persistHoldings = async (next: Holding[]) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_HOLDINGS, JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
+  const quickCreateDemoAccount = async () => {
+    const seed = Math.random().toString(36).slice(2, 7);
+    const email = `degen-${seed}@poorfolio.app`;
+    const password = `Poorfolio!${seed}`;
+    const nextUser: AppUser = { email, password, createdAt: new Date().toISOString() };
+
+    try {
+      await Promise.all([
+        AsyncStorage.setItem(STORAGE_USER, JSON.stringify(nextUser)),
+        AsyncStorage.setItem(STORAGE_SESSION, '1'),
+      ]);
+      setSavedUser(nextUser);
+      setEmailInput(email);
+      setPasswordInput(password);
+      setConfirmInput(password);
+      setIsAuthed(true);
+      setAuthMode('login');
+      Alert.alert('Demo account created', `Email: ${email}\nPassword: ${password}`);
+    } catch (err) {
+      console.warn(err);
+      Alert.alert('Account setup failed', 'Could not create demo account locally.');
+    }
+  };
+
+  const submitAuth = async () => {
+    const email = emailInput.trim().toLowerCase();
+    const pass = passwordInput;
+
+    if (!email.includes('@')) {
+      Alert.alert('Invalid email', 'Use a valid email format.');
+      return;
+    }
+    if (pass.length < 8) {
+      Alert.alert('Weak password', 'Use at least 8 characters.');
+      return;
+    }
+
+    if (authMode === 'register') {
+      if (confirmInput !== pass) {
+        Alert.alert('Password mismatch', 'Confirm password must match.');
+        return;
+      }
+
+      const nextUser: AppUser = { email, password: pass, createdAt: new Date().toISOString() };
+      try {
+        await Promise.all([
+          AsyncStorage.setItem(STORAGE_USER, JSON.stringify(nextUser)),
+          AsyncStorage.setItem(STORAGE_SESSION, '1'),
+        ]);
+        setSavedUser(nextUser);
+        setIsAuthed(true);
+      } catch (err) {
+        console.warn(err);
+        Alert.alert('Register failed', 'Could not save account locally.');
+      }
+      return;
+    }
+
+    if (!savedUser) {
+      Alert.alert('No account found', 'Create an account first.');
+      setAuthMode('register');
+      return;
+    }
+
+    if (savedUser.email.toLowerCase() !== email || savedUser.password !== pass) {
+      Alert.alert('Login failed', 'Credentials do not match local account.');
+      return;
+    }
+
+    try {
+      await AsyncStorage.setItem(STORAGE_SESSION, '1');
+      setIsAuthed(true);
+    } catch (err) {
+      console.warn(err);
+      Alert.alert('Login failed', 'Could not persist session.');
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await AsyncStorage.setItem(STORAGE_SESSION, '0');
+    } catch (err) {
+      console.warn(err);
+    }
+    setIsAuthed(false);
+  };
+
   useEffect(() => {
+    void bootstrapSession();
     void loadCoinCatalog();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    if (!authReady) return;
+    void persistHoldings(holdings);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holdings, authReady]);
+
+  useEffect(() => {
+    if (!isAuthed) return;
     void refreshAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [holdings]);
+  }, [holdings, isAuthed]);
 
   const loadCoinCatalog = async () => {
     setCatalogLoading(true);
@@ -606,13 +761,100 @@ export default function App() {
     </>
   );
 
+  const renderAuth = () => (
+    <SafeAreaView style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.authWrap}>
+        <Text style={styles.title}>Poorfolio</Text>
+        <Text style={styles.authTagline}>Blockfolio-inspired meme portfolio tracker.</Text>
+
+        <View style={styles.card}>
+          <View style={styles.authModeRow}>
+            <Pressable
+              style={[styles.authModeBtn, authMode === 'register' && styles.authModeBtnActive]}
+              onPress={() => setAuthMode('register')}
+            >
+              <Text style={[styles.authModeText, authMode === 'register' && styles.authModeTextActive]}>REGISTER</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.authModeBtn, authMode === 'login' && styles.authModeBtnActive]}
+              onPress={() => setAuthMode('login')}
+            >
+              <Text style={[styles.authModeText, authMode === 'login' && styles.authModeTextActive]}>LOGIN</Text>
+            </Pressable>
+          </View>
+
+          <TextInput
+            value={emailInput}
+            onChangeText={setEmailInput}
+            placeholder="Email"
+            autoCapitalize="none"
+            keyboardType="email-address"
+            style={styles.input}
+          />
+          <TextInput
+            value={passwordInput}
+            onChangeText={setPasswordInput}
+            placeholder="Password"
+            secureTextEntry
+            style={styles.input}
+          />
+
+          {authMode === 'register' && (
+            <TextInput
+              value={confirmInput}
+              onChangeText={setConfirmInput}
+              placeholder="Confirm password"
+              secureTextEntry
+              style={styles.input}
+            />
+          )}
+
+          <Pressable style={styles.button} onPress={submitAuth}>
+            <Text style={styles.buttonText}>{authMode === 'register' ? 'Create account' : 'Login'}</Text>
+          </Pressable>
+
+          <Pressable style={styles.ghostButton} onPress={quickCreateDemoAccount}>
+            <Text style={styles.ghostButtonText}>Auto-create demo credentials</Text>
+          </Pressable>
+
+          <Text style={styles.muted}>
+            Local-only auth for MVP shipping. No external signup required.
+          </Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+
+  if (!authReady) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.bootWrap}>
+          <ActivityIndicator color="#93c5fd" />
+          <Text style={styles.muted}>Booting Poorfolio...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!isAuthed) {
+    return renderAuth();
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <Text style={styles.title}>Poorfolio</Text>
-        <Pressable style={styles.refresh} onPress={refreshAll}>
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.refreshText}>Refresh</Text>}
-        </Pressable>
+        <View>
+          <Text style={styles.title}>Poorfolio</Text>
+          <Text style={styles.headerUser}>{savedUser?.email ?? 'local user'}</Text>
+        </View>
+        <View style={styles.headerActions}>
+          <Pressable style={styles.logoutBtn} onPress={logout}>
+            <Text style={styles.logoutText}>Logout</Text>
+          </Pressable>
+          <Pressable style={styles.refresh} onPress={refreshAll}>
+            {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.refreshText}>Refresh</Text>}
+          </Pressable>
+        </View>
       </View>
 
       <Text style={styles.subhead}>Last refresh: {lastRefresh}</Text>
@@ -649,7 +891,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: { color: '#fff', fontSize: 28, fontWeight: '800' },
+  headerUser: { color: '#64748b', fontSize: 12, marginTop: 2 },
   subhead: { color: '#94a3b8', paddingHorizontal: 16, marginBottom: 8 },
+  bootWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  authWrap: { padding: 16, gap: 10, paddingTop: 36, paddingBottom: 28 },
+  authTagline: { color: '#93c5fd', marginBottom: 8 },
+  authModeRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  authModeBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 9,
+    alignItems: 'center',
+    backgroundColor: '#0f172a',
+  },
+  authModeBtnActive: {
+    borderColor: '#3b82f6',
+    backgroundColor: '#172554',
+  },
+  authModeText: { color: '#94a3b8', fontWeight: '700', fontSize: 12 },
+  authModeTextActive: { color: '#dbeafe' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   refresh: {
     backgroundColor: '#1d4ed8',
     borderRadius: 8,
@@ -659,6 +922,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   refreshText: { color: '#fff', fontWeight: '700' },
+  logoutBtn: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: '#0f172a',
+  },
+  logoutText: { color: '#e2e8f0', fontWeight: '700' },
   tabs: { flexDirection: 'row', paddingHorizontal: 16, gap: 8 },
   tab: {
     flex: 1,
@@ -714,6 +986,15 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   buttonText: { color: '#fff', fontWeight: '700' },
+  ghostButton: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  ghostButtonText: { color: '#cbd5e1', fontWeight: '700' },
   metric: { color: '#e2e8f0' },
   muted: { color: '#94a3b8' },
   green: { color: '#22c55e', fontWeight: '700' },
