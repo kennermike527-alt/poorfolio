@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import ConfettiCannon from 'react-native-confetti-cannon';
 
 type Screen = 'portfolio' | 'watchlist' | 'alerts';
 type ChartRange = '1D' | '7D' | '30D' | 'ALL';
@@ -54,9 +55,14 @@ type AppUser = {
   createdAt: string;
 };
 
+type CelebrationState = {
+  firstSyncConfettiDone: boolean;
+};
+
 const STORAGE_USER = 'poorfolio:user';
 const STORAGE_SESSION = 'poorfolio:session';
 const STORAGE_HOLDINGS = 'poorfolio:holdings';
+const STORAGE_CELEBRATIONS = 'poorfolio:celebrations';
 
 const DEFAULT_COINS: CoinRef[] = [
   { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
@@ -133,6 +139,9 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [chartRange, setChartRange] = useState<ChartRange>('30D');
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [manualRefreshStepDone, setManualRefreshStepDone] = useState(false);
+  const [celebrations, setCelebrations] = useState<CelebrationState>({ firstSyncConfettiDone: false });
 
   const contentOpacity = useRef(new Animated.Value(1)).current;
 
@@ -187,12 +196,27 @@ export default function App() {
     return { min, max, range: Math.max(1e-6, max - min) };
   }, [rangedHistory]);
 
+  const confettiChecklist = useMemo(
+    () => ({
+      addedFirstPosition: holdings.length > 0,
+      refreshedManually: manualRefreshStepDone,
+    }),
+    [holdings.length, manualRefreshStepDone]
+  );
+
+  const canTriggerFirstConfetti =
+    isAuthed &&
+    confettiChecklist.addedFirstPosition &&
+    confettiChecklist.refreshedManually &&
+    !celebrations.firstSyncConfettiDone;
+
   const bootstrapSession = async () => {
     try {
-      const [userRaw, sessionRaw, holdingsRaw] = await Promise.all([
+      const [userRaw, sessionRaw, holdingsRaw, celebrationsRaw] = await Promise.all([
         AsyncStorage.getItem(STORAGE_USER),
         AsyncStorage.getItem(STORAGE_SESSION),
         AsyncStorage.getItem(STORAGE_HOLDINGS),
+        AsyncStorage.getItem(STORAGE_CELEBRATIONS),
       ]);
 
       if (userRaw) {
@@ -223,6 +247,13 @@ export default function App() {
         if (Array.isArray(parsed)) setHoldings(parsed);
       }
 
+      if (celebrationsRaw) {
+        const parsed = JSON.parse(celebrationsRaw) as CelebrationState;
+        if (typeof parsed?.firstSyncConfettiDone === 'boolean') {
+          setCelebrations(parsed);
+        }
+      }
+
       if (userRaw) {
         setIsAuthed(sessionRaw === '1');
       }
@@ -237,6 +268,14 @@ export default function App() {
   const persistHoldings = async (next: Holding[]) => {
     try {
       await AsyncStorage.setItem(STORAGE_HOLDINGS, JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
+  const persistCelebrations = async (next: CelebrationState) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_CELEBRATIONS, JSON.stringify(next));
     } catch (err) {
       console.warn(err);
     }
@@ -326,6 +365,8 @@ export default function App() {
     } catch (err) {
       console.warn(err);
     }
+    setManualRefreshStepDone(false);
+    setShowConfetti(false);
     setIsAuthed(false);
   };
 
@@ -350,9 +391,28 @@ export default function App() {
 
   useEffect(() => {
     if (!isAuthed) return;
-    void refreshAll();
+    void refreshAll('auto');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holdings, isAuthed]);
+
+  useEffect(() => {
+    if (!canTriggerFirstConfetti) return;
+
+    if (!reduceMotion) {
+      setShowConfetti(true);
+    }
+
+    const nextCelebrations: CelebrationState = { ...celebrations, firstSyncConfettiDone: true };
+    setCelebrations(nextCelebrations);
+    void persistCelebrations(nextCelebrations);
+  }, [canTriggerFirstConfetti, celebrations, reduceMotion]);
+
+  useEffect(() => {
+    if (celebrations.firstSyncConfettiDone) return;
+    if (holdings.length === 0 && manualRefreshStepDone) {
+      setManualRefreshStepDone(false);
+    }
+  }, [celebrations.firstSyncConfettiDone, holdings.length, manualRefreshStepDone]);
 
   const loadCoinCatalog = async () => {
     setCatalogLoading(true);
@@ -526,7 +586,10 @@ export default function App() {
     });
   };
 
-  const refreshAll = async () => {
+  const refreshAll = async (source: 'auto' | 'manual' = 'auto') => {
+    if (source === 'manual' && holdings.length > 0) {
+      setManualRefreshStepDone(true);
+    }
     await refreshPrices();
     await refreshHistory();
   };
@@ -762,6 +825,15 @@ export default function App() {
   const renderPortfolio = () => (
     <>
       {renderGrowthCard()}
+
+      {!celebrations.firstSyncConfettiDone && (
+        <View style={styles.questCard}>
+          <Text style={styles.questTitle}>Unlock confetti</Text>
+          <Text style={styles.questItem}>{confettiChecklist.addedFirstPosition ? '[x]' : '[ ]'} Add your first position</Text>
+          <Text style={styles.questItem}>{confettiChecklist.refreshedManually ? '[x]' : '[ ]'} Tap Refresh (or pull-to-refresh)</Text>
+          <Text style={styles.questHint}>One-time celebration only. No spam.</Text>
+        </View>
+      )}
 
       <Text style={styles.sectionTitle}>Add position (any coin)</Text>
       <View style={styles.card}>
@@ -1060,7 +1132,7 @@ export default function App() {
             style={({ pressed }) => [styles.refresh, pressed && !reduceMotion && styles.pressShrink]}
             onPress={() => {
               void runSelectionHaptic();
-              void refreshAll();
+              void refreshAll('manual');
             }}
             hitSlop={10}
             android_ripple={{ color: '#1e3a8a' }}
@@ -1092,7 +1164,7 @@ export default function App() {
               refreshing={loading || historyLoading}
               onRefresh={() => {
                 void runSelectionHaptic();
-                void refreshAll();
+                void refreshAll('manual');
               }}
               tintColor="#93c5fd"
             />
@@ -1103,6 +1175,19 @@ export default function App() {
           {screen === 'alerts' && renderAlerts()}
         </ScrollView>
       </Animated.View>
+
+      {showConfetti && !reduceMotion && (
+        <View pointerEvents="none" style={styles.confettiLayer}>
+          <ConfettiCannon
+            count={90}
+            origin={{ x: 200, y: 0 }}
+            fadeOut
+            fallSpeed={2600}
+            autoStart
+            onAnimationEnd={() => setShowConfetti(false)}
+          />
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -1481,6 +1566,33 @@ const styles = StyleSheet.create({
   },
   pressShrink: {
     transform: [{ scale: 0.97 }],
+  },
+  questCard: {
+    backgroundColor: '#111827',
+    borderColor: '#374151',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+    gap: 4,
+  },
+  questTitle: {
+    color: '#dbeafe',
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  questItem: {
+    color: '#cbd5e1',
+    fontSize: 13,
+  },
+  questHint: {
+    color: '#64748b',
+    marginTop: 2,
+    fontSize: 12,
+  },
+  confettiLayer: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 20,
   },
   skeletonCard: {
     backgroundColor: '#111827',

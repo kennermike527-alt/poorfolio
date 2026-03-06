@@ -44,6 +44,13 @@ Purposeful motion improves clarity, affordance, and perceived polish without add
 - Max `3` celebrations per session
 - Cooldown `60s` minimum
 
+### Poorfolio confetti trigger (current implementation)
+Confetti is intentionally one-time and only unlocks after:
+1. User adds first portfolio position
+2. User performs a manual refresh (tap Refresh or pull-to-refresh)
+
+Then the app celebrates once and persists completion to local storage.
+
 ## Do / Don’t
 ### Do
 - Animate user-triggered state changes
