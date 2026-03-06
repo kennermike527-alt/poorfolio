@@ -67,6 +67,13 @@ eas submit -p ios --profile production --latest
 
 See `APP_STORE_CHECKLIST.md` for full launch checklist.
 
+## Proper Android simulation workflow
+
+Use `ANDROID_DEV_WORKFLOW.md` for the professional desktop/mobile dev loop:
+- desktop web iteration
+- Android emulator simulation
+- internal APK validation
+
 ## Suggested next tasks (App Boy backlog)
 
 1. Add persistent local storage for holdings.

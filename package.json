@@ -7,8 +7,13 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "build:ios": "eas build -p ios --profile production",
-    "submit:ios": "eas submit -p ios --profile production --latest"
+    "web:desktop": "expo start --web --port 19006",
+    "dev:android": "expo start --android",
+    "build:android:preview": "npx eas-cli build -p android --profile preview",
+    "build:android:preview:ci": "npx eas-cli build -p android --profile preview --non-interactive",
+    "build:android:prod": "npx eas-cli build -p android --profile production",
+    "build:ios": "npx eas-cli build -p ios --profile production",
+    "submit:ios": "npx eas-cli submit -p ios --profile production --latest"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
