@@ -4,11 +4,11 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  AppState,
   PanResponder,
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import * as ScreenCapture from 'expo-screen-capture';
 import ConfettiCannon from 'react-native-confetti-cannon';
 
 type Screen = 'portfolio' | 'watchlist' | 'alerts';
@@ -147,6 +148,8 @@ export default function App() {
   const [celebrations, setCelebrations] = useState<CelebrationState>({ firstSyncConfettiDone: false });
 
   const contentOpacity = useRef(new Animated.Value(1)).current;
+  const appStateRef = useRef(AppState.currentState);
+  const screenshotWarnTsRef = useRef(0);
 
   const trackedCoins = useMemo(() => {
     const map = new Map<string, CoinRef>();
@@ -448,6 +451,32 @@ export default function App() {
     }
   }, [celebrations.firstSyncConfettiDone, holdings.length, manualRefreshStepDone]);
 
+  useEffect(() => {
+    const appSub = AppState.addEventListener('change', (state) => {
+      appStateRef.current = state;
+    });
+
+    const screenshotSub = ScreenCapture.addScreenshotListener(() => {
+      if (appStateRef.current !== 'active') return;
+      if (!isAuthed) return;
+      if (summary.pnl <= 0) return;
+
+      const now = Date.now();
+      if (now - screenshotWarnTsRef.current < 15000) return;
+      screenshotWarnTsRef.current = now;
+
+      Alert.alert(
+        'Karmic warning ⚡',
+        'Careful anon — sharing green screenshots invites instant market karma. Maybe secure profits before the flex 😅'
+      );
+    });
+
+    return () => {
+      appSub.remove();
+      screenshotSub.remove();
+    };
+  }, [isAuthed, summary.pnl]);
+
   const loadCoinCatalog = async () => {
     setCatalogLoading(true);
     try {
@@ -692,32 +721,6 @@ export default function App() {
     setHoldings((prev) => prev.filter((h) => h.id !== id));
   };
 
-  const sharePortfolio = async () => {
-    try {
-      const lines: string[] = [];
-      lines.push('Poorfolio Snapshot');
-      lines.push(`Value: $${summary.currentValue.toFixed(2)}`);
-      lines.push(`PnL: $${summary.pnl.toFixed(2)} (${summary.pnlPct.toFixed(2)}%)`);
-      lines.push('Holdings:');
-
-      if (holdings.length === 0) {
-        lines.push('- none');
-      } else {
-        for (const h of holdings.slice(0, 12)) {
-          const px = prices[h.coinId] ?? 0;
-          const val = h.amount * px;
-          lines.push(`- ${h.symbol}: ${h.amount} | now $${px.toFixed(4)} | value $${val.toFixed(2)} | buy ${h.buyDate}`);
-        }
-        if (holdings.length > 12) lines.push(`- +${holdings.length - 12} more`);
-      }
-
-      await Share.share({ message: lines.join('\n') });
-    } catch (err) {
-      console.warn(err);
-      Alert.alert('Share failed', 'Could not open share sheet.');
-    }
-  };
-
   const mood = useMemo(() => {
     if (summary.pnlPct >= 12) return 'giga';
     if (summary.pnlPct >= 0) return 'coping';
@@ -904,15 +907,6 @@ export default function App() {
           </View>
         )}
 
-        <Pressable
-          style={({ pressed }) => [styles.button, { marginTop: 10 }, pressed && !reduceMotion && styles.pressShrink]}
-          onPress={() => {
-            void runSelectionHaptic();
-            void sharePortfolio();
-          }}
-        >
-          <Text style={styles.buttonText}>Share portfolio snapshot</Text>
-        </Pressable>
       </LinearGradient>
     );
   };
