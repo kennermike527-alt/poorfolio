@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  SafeAreaView,
   ScrollView,
   Share,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -894,7 +894,7 @@ export default function App() {
   );
 
   const renderAuth = () => (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.authWrap}>
         <Text style={styles.title}>Poorfolio</Text>
         <Text style={styles.authTagline}>Blockfolio-inspired meme portfolio tracker.</Text>
@@ -959,7 +959,7 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.bootWrap}>
           <ActivityIndicator color="#93c5fd" />
           <Text style={styles.muted}>Booting Poorfolio...</Text>
@@ -973,17 +973,27 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Poorfolio</Text>
           <Text style={styles.headerUser}>{savedUser?.email ?? 'local user'}</Text>
         </View>
         <View style={styles.headerActions}>
-          <Pressable style={styles.logoutBtn} onPress={logout}>
+          <Pressable
+            style={styles.logoutBtn}
+            onPress={logout}
+            hitSlop={10}
+            android_ripple={{ color: '#1f2937' }}
+          >
             <Text style={styles.logoutText}>Logout</Text>
           </Pressable>
-          <Pressable style={styles.refresh} onPress={refreshAll}>
+          <Pressable
+            style={styles.refresh}
+            onPress={refreshAll}
+            hitSlop={10}
+            android_ripple={{ color: '#1e3a8a' }}
+          >
             {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.refreshText}>Refresh</Text>}
           </Pressable>
         </View>
@@ -1016,11 +1026,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#0b1020' },
   header: {
     paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 6,
+    paddingTop: 14,
+    paddingBottom: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    zIndex: 5,
   },
   title: { color: '#fff', fontSize: 28, fontWeight: '800' },
   headerUser: { color: '#64748b', fontSize: 12, marginTop: 2 },
@@ -1044,7 +1055,7 @@ const styles = StyleSheet.create({
   },
   authModeText: { color: '#94a3b8', fontWeight: '700', fontSize: 12 },
   authModeTextActive: { color: '#dbeafe' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   refresh: {
     backgroundColor: '#1d4ed8',
     borderRadius: 8,
