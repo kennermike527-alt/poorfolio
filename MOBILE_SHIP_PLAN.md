@@ -8,6 +8,7 @@
 - [x] Emulator launch helper script added (`scripts/dev-android-emulator.ps1`)
 
 ## Phase 2 — Product Completion
+- [x] Blockfolio-style reference research + UI direction captured (`BLOCKFOLIO_REFERENCE_RESEARCH.md`)
 - [ ] Complete alert engine (not placeholder UI)
 - [ ] Add crash reporting + basic analytics
 - [ ] Harden auth/session flows (cold start + sign-out edge cases)
