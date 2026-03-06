@@ -9,6 +9,8 @@
 
 ## Phase 2 — Product Completion
 - [x] Blockfolio-style reference research + UI direction captured (`BLOCKFOLIO_REFERENCE_RESEARCH.md`)
+- [x] Motion system baseline defined (`MOTION_SYSTEM.md`)
+- [ ] Motion Sprint v1 implementation (press feedback, tab transitions, pull-to-refresh success cue, skeleton loading)
 - [ ] Complete alert engine (not placeholder UI)
 - [ ] Add crash reporting + basic analytics
 - [ ] Harden auth/session flows (cold start + sign-out edge cases)
