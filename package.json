@@ -13,6 +13,9 @@
     "build:android:preview": "npx eas-cli build -p android --profile preview",
     "build:android:preview:ci": "npx eas-cli build -p android --profile preview --non-interactive",
     "build:android:prod": "npx eas-cli build -p android --profile production",
+    "check:health": "npx expo-doctor && npx tsc --noEmit",
+    "check:playstore": "node scripts/validate-playstore-readiness.mjs",
+    "check:release": "npm run check:health && npm run check:playstore",
     "build:ios": "npx eas-cli build -p ios --profile production",
     "submit:ios": "npx eas-cli submit -p ios --profile production --latest"
   },
