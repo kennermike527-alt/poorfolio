@@ -15,6 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 
 type Screen = 'portfolio' | 'watchlist' | 'alerts';
+type ChartRange = '1D' | '7D' | '30D' | 'ALL';
 
 type CoinRef = {
   id: string;
@@ -126,6 +127,7 @@ export default function App() {
 
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [chartRange, setChartRange] = useState<ChartRange>('30D');
 
   const trackedCoins = useMemo(() => {
     const map = new Map<string, CoinRef>();
@@ -133,6 +135,10 @@ export default function App() {
     for (const h of holdings) map.set(h.coinId, { id: h.coinId, symbol: h.symbol, name: h.name });
     return Array.from(map.values());
   }, [holdings]);
+
+  const heldCoinIds = useMemo(() => new Set(holdings.map((h) => h.coinId)), [holdings]);
+
+  const watchlistCoins = useMemo(() => trackedCoins.filter((c) => !heldCoinIds.has(c.id)), [trackedCoins, heldCoinIds]);
 
   const filteredCoins = useMemo(() => {
     const q = coinQuery.trim().toLowerCase();
@@ -158,13 +164,21 @@ export default function App() {
     return { costBasis, currentValue, pnl, pnlPct };
   }, [holdings, prices]);
 
+  const rangedHistory = useMemo(() => {
+    if (history.length === 0) return [];
+    if (chartRange === 'ALL') return history;
+
+    const cap = chartRange === '1D' ? 2 : chartRange === '7D' ? 7 : 30;
+    return history.slice(-cap);
+  }, [history, chartRange]);
+
   const chartMeta = useMemo(() => {
-    if (history.length === 0) return null;
-    const vals = history.map((h) => h.value);
+    if (rangedHistory.length === 0) return null;
+    const vals = rangedHistory.map((h) => h.value);
     const min = Math.min(...vals);
     const max = Math.max(...vals);
     return { min, max, range: Math.max(1e-6, max - min) };
-  }, [history]);
+  }, [rangedHistory]);
 
   const bootstrapSession = async () => {
     try {
@@ -630,20 +644,32 @@ export default function App() {
 
         {renderWojakPack()}
 
+        <View style={styles.rangeTabs}>
+          {(['1D', '7D', '30D', 'ALL'] as ChartRange[]).map((r) => (
+            <Pressable
+              key={r}
+              onPress={() => setChartRange(r)}
+              style={[styles.rangeTab, chartRange === r && styles.rangeTabActive]}
+            >
+              <Text style={[styles.rangeTabText, chartRange === r && styles.rangeTabTextActive]}>{r}</Text>
+            </Pressable>
+          ))}
+        </View>
+
         {historyLoading ? (
           <View style={styles.chartLoading}>
             <ActivityIndicator color="#93c5fd" />
             <Text style={styles.muted}>Building growth chart…</Text>
           </View>
-        ) : history.length === 0 || !chartMeta ? (
+        ) : rangedHistory.length === 0 || !chartMeta ? (
           <Text style={styles.muted}>Add holdings to see growth chart.</Text>
         ) : (
           <>
             <View style={styles.chartWrap}>
-              {history.map((p, idx) => {
+              {rangedHistory.map((p, idx) => {
                 const n = (p.value - chartMeta.min) / chartMeta.range;
                 const h = Math.max(6, Math.round(n * 100));
-                const isLast = idx === history.length - 1;
+                const isLast = idx === rangedHistory.length - 1;
                 return (
                   <View
                     key={`${p.date}-${idx}`}
@@ -659,9 +685,9 @@ export default function App() {
               })}
             </View>
             <View style={styles.chartLegendRow}>
-              <Text style={styles.muted}>{history[0]?.label ?? '-'}</Text>
-              <Text style={styles.muted}>{history[Math.floor(history.length / 2)]?.label ?? '-'}</Text>
-              <Text style={styles.muted}>{history[history.length - 1]?.label ?? '-'}</Text>
+              <Text style={styles.muted}>{rangedHistory[0]?.label ?? '-'}</Text>
+              <Text style={styles.muted}>{rangedHistory[Math.floor(rangedHistory.length / 2)]?.label ?? '-'}</Text>
+              <Text style={styles.muted}>{rangedHistory[rangedHistory.length - 1]?.label ?? '-'}</Text>
             </View>
           </>
         )}
@@ -770,20 +796,34 @@ export default function App() {
           const pnl = val - cost;
           return (
             <View key={h.id} style={styles.holdingCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.holdingTitle}>
-                  {h.name} ({h.symbol})
-                </Text>
-                <Text style={styles.muted}>Buy date: {h.buyDate}</Text>
-                <Text style={styles.muted}>Amount: {h.amount}</Text>
-                <Text style={styles.muted}>Buy: ${h.buyPrice.toFixed(4)}</Text>
-                <Text style={styles.muted}>Now: ${px.toFixed(4)}</Text>
-                <Text style={[styles.muted, ch >= 0 ? styles.green : styles.red]}>24h: {ch.toFixed(2)}%</Text>
-                <Text style={pnl >= 0 ? styles.green : styles.red}>PnL: ${pnl.toFixed(2)}</Text>
+              <View style={styles.holdingTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.holdingTitle}>{h.symbol}</Text>
+                  <Text style={styles.holdingSubTitle}>{h.name}</Text>
+                </View>
+                <View style={styles.holdingValueWrap}>
+                  <Text style={styles.holdingValue}>${val.toFixed(2)}</Text>
+                  <Text style={[styles.holdingPnl, pnl >= 0 ? styles.green : styles.red]}>
+                    {pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}
+                  </Text>
+                </View>
               </View>
-              <Pressable onPress={() => removeHolding(h.id)} style={styles.deleteButton}>
-                <Text style={styles.deleteText}>Remove</Text>
-              </Pressable>
+
+              <View style={styles.holdingMetaRow}>
+                <Text style={styles.muted}>Amt {h.amount}</Text>
+                <Text style={styles.muted}>Buy ${h.buyPrice.toFixed(4)}</Text>
+                <Text style={styles.muted}>Now ${px.toFixed(4)}</Text>
+              </View>
+
+              <View style={styles.holdingBottomRow}>
+                <Text style={[styles.metric, ch >= 0 ? styles.green : styles.red]}>
+                  24h {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%
+                </Text>
+                <Text style={styles.muted}>{h.buyDate}</Text>
+                <Pressable onPress={() => removeHolding(h.id)} style={styles.deleteButton}>
+                  <Text style={styles.deleteText}>Remove</Text>
+                </Pressable>
+              </View>
             </View>
           );
         })
@@ -797,22 +837,33 @@ export default function App() {
 
   const renderWatchlist = () => (
     <>
-      <Text style={styles.sectionTitle}>Watchlist</Text>
-      {trackedCoins.map((coin) => {
-        const px = prices[coin.id] ?? 0;
-        const ch = changes[coin.id] ?? 0;
-        return (
-          <View key={coin.id} style={styles.card}>
-            <Text style={styles.holdingTitle}>
-              {coin.name} ({coin.symbol})
-            </Text>
-            <Text style={styles.metric}>Price: ${px.toFixed(4)}</Text>
-            <Text style={[styles.metric, ch >= 0 ? styles.green : styles.red]}>
-              24h: {ch.toFixed(2)}%
-            </Text>
-          </View>
-        );
-      })}
+      <Text style={styles.sectionTitle}>Watchlist (not in portfolio)</Text>
+      <Text style={styles.muted}>Separated from holdings for faster scanning.</Text>
+
+      {watchlistCoins.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>No extra watchlist coins right now. Add holdings or keep tracking defaults.</Text>
+        </View>
+      ) : (
+        watchlistCoins.map((coin) => {
+          const px = prices[coin.id] ?? 0;
+          const ch = changes[coin.id] ?? 0;
+          return (
+            <View key={coin.id} style={styles.watchCard}>
+              <View>
+                <Text style={styles.holdingTitle}>{coin.symbol}</Text>
+                <Text style={styles.holdingSubTitle}>{coin.name}</Text>
+              </View>
+              <View style={styles.watchRight}>
+                <Text style={styles.watchPrice}>${px.toFixed(4)}</Text>
+                <Text style={[styles.watchChange, ch >= 0 ? styles.green : styles.red]}>
+                  {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%
+                </Text>
+              </View>
+            </View>
+          );
+        })
+      )}
 
       <Pressable
         style={[styles.button, { marginTop: 8 }]}
@@ -1248,6 +1299,89 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+  },
+  rangeTabs: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  rangeTab: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#0f172a',
+  },
+  rangeTabActive: {
+    borderColor: '#60a5fa',
+    backgroundColor: '#172554',
+  },
+  rangeTabText: {
+    color: '#94a3b8',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  rangeTabTextActive: {
+    color: '#e2e8f0',
+  },
+  holdingTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  holdingMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  holdingBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  holdingSubTitle: {
+    color: '#94a3b8',
+    fontSize: 12,
+    marginTop: 1,
+  },
+  holdingValueWrap: {
+    alignItems: 'flex-end',
+    minWidth: 104,
+  },
+  holdingValue: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  holdingPnl: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  watchCard: {
+    backgroundColor: '#111827',
+    borderColor: '#1f2937',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  watchRight: {
+    alignItems: 'flex-end',
+  },
+  watchPrice: {
+    color: '#f8fafc',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  watchChange: {
+    fontSize: 12,
+    marginTop: 2,
   },
 });
 

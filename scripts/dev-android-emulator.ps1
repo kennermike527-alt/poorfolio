@@ -41,13 +41,38 @@ if (-not ($avds -contains $AvdName)) {
   exit 1
 }
 
+$sdkRoot = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+$checkTool = Join-Path $sdkRoot 'emulator\emulator-check.exe'
+if (Test-Path $checkTool) {
+  & $checkTool accel | Out-Host
+}
+
 Write-Host "Starting emulator: $AvdName"
-Start-Process -FilePath $emulator -ArgumentList "-avd $AvdName"
+$emuProc = Start-Process -FilePath $emulator -ArgumentList "-avd $AvdName -no-snapshot-load" -PassThru
 
-Write-Host "Waiting for emulator boot..."
-& $adb wait-for-device | Out-Null
+Write-Host "Waiting for emulator device registration..."
+$deviceReady = $false
+for ($i = 0; $i -lt 90; $i++) {
+  $devs = & $adb devices
+  if ($devs -match 'emulator-\d+\s+device') {
+    $deviceReady = $true
+    break
+  }
+  Start-Sleep -Seconds 2
+}
 
-for ($i=0; $i -lt 90; $i++) {
+if (-not $deviceReady) {
+  Write-Host "Emulator did not reach 'device' state in time." -ForegroundColor Yellow
+  Write-Host "Most common cause: CPU virtualization disabled in BIOS/UEFI or missing hypervisor driver." -ForegroundColor Yellow
+  Write-Host "Fallback: run on a physical Android device with Expo Go." -ForegroundColor Yellow
+  if ($emuProc -and -not $emuProc.HasExited) {
+    try { Stop-Process -Id $emuProc.Id -Force } catch {}
+  }
+  exit 1
+}
+
+Write-Host "Waiting for Android boot completion..."
+for ($i=0; $i -lt 120; $i++) {
   $boot = (& $adb shell getprop sys.boot_completed 2>$null).Trim()
   if ($boot -eq "1") { break }
   Start-Sleep -Seconds 2
