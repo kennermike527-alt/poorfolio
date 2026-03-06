@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
+  Animated,
   Pressable,
+  RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
@@ -13,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 
 type Screen = 'portfolio' | 'watchlist' | 'alerts';
 type ChartRange = '1D' | '7D' | '30D' | 'ALL';
@@ -128,6 +132,9 @@ export default function App() {
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [chartRange, setChartRange] = useState<ChartRange>('30D');
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  const contentOpacity = useRef(new Animated.Value(1)).current;
 
   const trackedCoins = useMemo(() => {
     const map = new Map<string, CoinRef>();
@@ -325,6 +332,13 @@ export default function App() {
   useEffect(() => {
     void bootstrapSession();
     void loadCoinCatalog();
+
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+
+    return () => {
+      sub?.remove?.();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -485,6 +499,31 @@ export default function App() {
     } finally {
       setHistoryLoading(false);
     }
+  };
+
+  const runSelectionHaptic = async () => {
+    if (reduceMotion) return;
+    try {
+      await Haptics.selectionAsync();
+    } catch {
+      // noop
+    }
+  };
+
+  const switchScreen = (next: Screen) => {
+    if (next === screen) return;
+
+    void runSelectionHaptic();
+
+    if (reduceMotion) {
+      setScreen(next);
+      return;
+    }
+
+    Animated.timing(contentOpacity, { toValue: 0, duration: 90, useNativeDriver: true }).start(() => {
+      setScreen(next);
+      Animated.timing(contentOpacity, { toValue: 1, duration: 130, useNativeDriver: true }).start();
+    });
   };
 
   const refreshAll = async () => {
@@ -707,7 +746,13 @@ export default function App() {
           </View>
         )}
 
-        <Pressable style={[styles.button, { marginTop: 10 }]} onPress={sharePortfolio}>
+        <Pressable
+          style={({ pressed }) => [styles.button, { marginTop: 10 }, pressed && !reduceMotion && styles.pressShrink]}
+          onPress={() => {
+            void runSelectionHaptic();
+            void sharePortfolio();
+          }}
+        >
           <Text style={styles.buttonText}>Share portfolio snapshot</Text>
         </Pressable>
       </LinearGradient>
@@ -777,7 +822,13 @@ export default function App() {
           placeholder="Buy date YYYY-MM-DD"
           style={styles.input}
         />
-        <Pressable style={styles.button} onPress={addHolding}>
+        <Pressable
+          style={({ pressed }) => [styles.button, pressed && !reduceMotion && styles.pressShrink]}
+          onPress={() => {
+            void runSelectionHaptic();
+            addHolding();
+          }}
+        >
           <Text style={styles.buttonText}>Add position</Text>
         </Pressable>
       </View>
@@ -840,7 +891,18 @@ export default function App() {
       <Text style={styles.sectionTitle}>Watchlist (not in portfolio)</Text>
       <Text style={styles.muted}>Separated from holdings for faster scanning.</Text>
 
-      {watchlistCoins.length === 0 ? (
+      {loading ? (
+        <>
+          <View style={styles.skeletonCard}>
+            <View style={styles.skeletonLineWide} />
+            <View style={styles.skeletonLineShort} />
+          </View>
+          <View style={styles.skeletonCard}>
+            <View style={styles.skeletonLineWide} />
+            <View style={styles.skeletonLineShort} />
+          </View>
+        </>
+      ) : watchlistCoins.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.muted}>No extra watchlist coins right now. Add holdings or keep tracking defaults.</Text>
         </View>
@@ -866,8 +928,11 @@ export default function App() {
       )}
 
       <Pressable
-        style={[styles.button, { marginTop: 8 }]}
-        onPress={() => Alert.alert('Interstitial', 'Interstitial ad placeholder trigger')}
+        style={({ pressed }) => [styles.button, { marginTop: 8 }, pressed && !reduceMotion && styles.pressShrink]}
+        onPress={() => {
+          void runSelectionHaptic();
+          Alert.alert('Interstitial', 'Interstitial ad placeholder trigger');
+        }}
       >
         <Text style={styles.buttonText}>Show Interstitial Placeholder</Text>
       </Pressable>
@@ -981,16 +1046,22 @@ export default function App() {
         </View>
         <View style={styles.headerActions}>
           <Pressable
-            style={styles.logoutBtn}
-            onPress={logout}
+            style={({ pressed }) => [styles.logoutBtn, pressed && !reduceMotion && styles.pressShrink]}
+            onPress={() => {
+              void runSelectionHaptic();
+              void logout();
+            }}
             hitSlop={10}
             android_ripple={{ color: '#1f2937' }}
           >
             <Text style={styles.logoutText}>Logout</Text>
           </Pressable>
           <Pressable
-            style={styles.refresh}
-            onPress={refreshAll}
+            style={({ pressed }) => [styles.refresh, pressed && !reduceMotion && styles.pressShrink]}
+            onPress={() => {
+              void runSelectionHaptic();
+              void refreshAll();
+            }}
             hitSlop={10}
             android_ripple={{ color: '#1e3a8a' }}
           >
@@ -1005,19 +1076,33 @@ export default function App() {
         {(['portfolio', 'watchlist', 'alerts'] as Screen[]).map((tab) => (
           <Pressable
             key={tab}
-            onPress={() => setScreen(tab)}
-            style={[styles.tab, screen === tab && styles.tabActive]}
+            onPress={() => switchScreen(tab)}
+            style={({ pressed }) => [styles.tab, screen === tab && styles.tabActive, pressed && !reduceMotion && styles.pressShrink]}
           >
             <Text style={[styles.tabText, screen === tab && styles.tabTextActive]}>{tab.toUpperCase()}</Text>
           </Pressable>
         ))}
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
-        {screen === 'portfolio' && renderPortfolio()}
-        {screen === 'watchlist' && renderWatchlist()}
-        {screen === 'alerts' && renderAlerts()}
-      </ScrollView>
+      <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={loading || historyLoading}
+              onRefresh={() => {
+                void runSelectionHaptic();
+                void refreshAll();
+              }}
+              tintColor="#93c5fd"
+            />
+          }
+        >
+          {screen === 'portfolio' && renderPortfolio()}
+          {screen === 'watchlist' && renderWatchlist()}
+          {screen === 'alerts' && renderAlerts()}
+        </ScrollView>
+      </Animated.View>
     </SafeAreaView>
   );
 }
@@ -1393,6 +1478,29 @@ const styles = StyleSheet.create({
   watchChange: {
     fontSize: 12,
     marginTop: 2,
+  },
+  pressShrink: {
+    transform: [{ scale: 0.97 }],
+  },
+  skeletonCard: {
+    backgroundColor: '#111827',
+    borderColor: '#1f2937',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  skeletonLineWide: {
+    height: 16,
+    width: '72%',
+    borderRadius: 6,
+    backgroundColor: '#1e293b',
+  },
+  skeletonLineShort: {
+    height: 12,
+    width: '38%',
+    borderRadius: 6,
+    backgroundColor: '#1e293b',
   },
 });
 
