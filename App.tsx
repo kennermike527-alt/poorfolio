@@ -594,6 +594,24 @@ export default function App() {
     await refreshHistory();
   };
 
+  const getActiveCoinForForm = (): CoinRef | null => selectedCoin ?? resolveCoin(symbolInput);
+
+  const isAddPositionFormValid = (): boolean => {
+    const amount = Number(amountInput);
+    const buyPrice = Number(buyPriceInput);
+    const buyDate = buyDateInput.trim();
+    const coin = getActiveCoinForForm();
+
+    return (
+      Number.isFinite(amount) &&
+      amount > 0 &&
+      Number.isFinite(buyPrice) &&
+      buyPrice > 0 &&
+      !!parseYmd(buyDate) &&
+      !!coin
+    );
+  };
+
   const addHolding = () => {
     const amount = Number(amountInput);
     const buyPrice = Number(buyPriceInput);
@@ -613,7 +631,7 @@ export default function App() {
       return;
     }
 
-    const coin = selectedCoin ?? resolveCoin(symbolInput);
+    const coin = getActiveCoinForForm();
     if (!coin) {
       Alert.alert('Coin not found', 'Use search and pick a coin first.');
       return;
@@ -719,7 +737,7 @@ export default function App() {
       >
         <View style={styles.summaryRow}>
           <View style={styles.summaryLeft}>
-            <Text style={styles.dashboardLabel}>Blockfolio-style dashboard</Text>
+            <Text style={styles.dashboardLabel}>Portfolio overview</Text>
             <Text style={styles.metricBig}>${summary.currentValue.toFixed(2)}</Text>
             <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
             <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
@@ -853,7 +871,11 @@ export default function App() {
             {filteredCoins.map((coin) => (
               <Pressable
                 key={coin.id}
-                style={[styles.suggestionChip, selectedCoin?.id === coin.id && styles.suggestionChipActive]}
+                style={({ pressed }) => [
+                  styles.suggestionChip,
+                  selectedCoin?.id === coin.id && styles.suggestionChipActive,
+                  pressed && !reduceMotion && styles.pressShrink,
+                ]}
                 onPress={() => {
                   setSelectedCoin(coin);
                   setSymbolInput(coin.symbol);
@@ -866,6 +888,27 @@ export default function App() {
             ))}
           </View>
         )}
+
+        {(() => {
+          const activeCoin = getActiveCoinForForm();
+          if (!activeCoin) return null;
+          const px = prices[activeCoin.id] ?? 0;
+          const ch = changes[activeCoin.id] ?? 0;
+          return (
+            <View style={styles.activeCoinCard}>
+              <View>
+                <Text style={styles.activeCoinTitle}>{activeCoin.symbol}</Text>
+                <Text style={styles.activeCoinSub}>{activeCoin.name}</Text>
+              </View>
+              <View style={styles.activeCoinRight}>
+                <Text style={styles.activeCoinPrice}>${px.toFixed(4)}</Text>
+                <Text style={[styles.activeCoinChange, ch >= 0 ? styles.green : styles.red]}>
+                  {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%
+                </Text>
+              </View>
+            </View>
+          );
+        })()}
 
         <TextInput
           value={symbolInput}
@@ -895,13 +938,19 @@ export default function App() {
           style={styles.input}
         />
         <Pressable
-          style={({ pressed }) => [styles.button, pressed && !reduceMotion && styles.pressShrink]}
+          disabled={!isAddPositionFormValid()}
+          style={({ pressed }) => [
+            styles.button,
+            !isAddPositionFormValid() && styles.buttonDisabled,
+            pressed && !reduceMotion && isAddPositionFormValid() && styles.pressShrink,
+          ]}
           onPress={() => {
+            if (!isAddPositionFormValid()) return;
             void runSelectionHaptic();
             addHolding();
           }}
         >
-          <Text style={styles.buttonText}>Add position</Text>
+          <Text style={styles.buttonText}>{isAddPositionFormValid() ? 'Add position' : 'Complete fields to add'}</Text>
         </Pressable>
       </View>
 
@@ -1324,6 +1373,11 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
+  buttonDisabled: {
+    backgroundColor: '#334155',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
   buttonText: { color: '#fff', fontWeight: '700' },
   ghostButton: {
     borderWidth: 1,
@@ -1387,6 +1441,39 @@ const styles = StyleSheet.create({
   suggestionText: {
     color: '#e2e8f0',
     fontWeight: '700',
+  },
+  activeCoinCard: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    backgroundColor: '#0f172a',
+    padding: 10,
+    marginTop: 2,
+    marginBottom: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  activeCoinTitle: {
+    color: '#f8fafc',
+    fontWeight: '800',
+    fontSize: 14,
+  },
+  activeCoinSub: {
+    color: '#94a3b8',
+    fontSize: 12,
+    marginTop: 1,
+  },
+  activeCoinRight: {
+    alignItems: 'flex-end',
+  },
+  activeCoinPrice: {
+    color: '#f8fafc',
+    fontWeight: '800',
+  },
+  activeCoinChange: {
+    marginTop: 1,
+    fontSize: 12,
   },
   wojakPackWrap: {
     flexDirection: 'row',
