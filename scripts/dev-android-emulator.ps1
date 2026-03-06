@@ -14,8 +14,23 @@ $emulator = Find-Bin "emulator"
 $adb = Find-Bin "adb"
 
 if (-not $emulator -or -not $adb) {
-  Write-Host "Android SDK tools not found in PATH." -ForegroundColor Yellow
-  Write-Host "Install Android Studio + SDK + Emulator first." -ForegroundColor Yellow
+  $sdkRoot = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+  $emulatorCandidate = Join-Path $sdkRoot 'emulator\emulator.exe'
+  $adbCandidate = Join-Path $sdkRoot 'platform-tools\adb.exe'
+
+  if (Test-Path $emulatorCandidate) { $emulator = $emulatorCandidate }
+  if (Test-Path $adbCandidate) { $adb = $adbCandidate }
+
+  if ($emulator -and $adb) {
+    $env:ANDROID_SDK_ROOT = $sdkRoot
+    $env:ANDROID_HOME = $sdkRoot
+    $env:Path = "$sdkRoot\platform-tools;$sdkRoot\emulator;" + $env:Path
+  }
+}
+
+if (-not $emulator -or -not $adb) {
+  Write-Host "Android SDK tools not found." -ForegroundColor Yellow
+  Write-Host "Run: npm run setup:android-sdk" -ForegroundColor Yellow
   exit 1
 }
 
