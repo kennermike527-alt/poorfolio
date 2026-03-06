@@ -15,7 +15,7 @@
 - [ ] Add empty/loading/error states for all portfolio and watchlist views
 
 ## Phase 3 — QA + Release Readiness
-- [ ] End-to-end click-flow test pass on emulator
+- [ ] End-to-end click-flow test pass on emulator (current: 5/7 pass, blocker on header Logout/Refresh)
 - [ ] End-to-end click-flow pass on internal APK
 - [ ] Performance sanity pass (launch time, scrolling, chart interactions)
 - [ ] Final app metadata + screenshots for store submission
