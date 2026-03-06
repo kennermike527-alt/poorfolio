@@ -69,10 +69,14 @@ See `APP_STORE_CHECKLIST.md` for full launch checklist.
 
 ## Proper Android simulation workflow
 
-Use `ANDROID_DEV_WORKFLOW.md` for the professional desktop/mobile dev loop:
-- desktop web iteration
-- Android emulator simulation
-- internal APK validation
+Use:
+- `ANDROID_DEV_WORKFLOW.md` for the professional desktop/mobile dev loop
+- `MOBILE_SHIP_PLAN.md` for release steps/checklist
+
+Quick emulator launcher (after Android Studio setup):
+```bash
+npm run dev:android:emulator
+```
 
 ## Suggested next tasks (App Boy backlog)
 

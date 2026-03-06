@@ -9,6 +9,7 @@
     "web": "expo start --web",
     "web:desktop": "expo start --web --port 19006",
     "dev:android": "expo start --android",
+    "dev:android:emulator": "powershell -ExecutionPolicy Bypass -File scripts/dev-android-emulator.ps1",
     "build:android:preview": "npx eas-cli build -p android --profile preview",
     "build:android:preview:ci": "npx eas-cli build -p android --profile preview --non-interactive",
     "build:android:prod": "npx eas-cli build -p android --profile production",

@@ -1,0 +1,32 @@
+# Poorfolio Mobile Ship Plan
+
+## Phase 1 — Dev Environment (in progress)
+- [x] Expo project health checks passing (`expo-doctor`, TypeScript)
+- [x] Internal Android preview build pipeline working (EAS)
+- [x] Installable APK generated and shared
+- [ ] Android Studio + Emulator fully installed locally
+- [x] Emulator launch helper script added (`scripts/dev-android-emulator.ps1`)
+
+## Phase 2 — Product Completion
+- [ ] Complete alert engine (not placeholder UI)
+- [ ] Add crash reporting + basic analytics
+- [ ] Harden auth/session flows (cold start + sign-out edge cases)
+- [ ] Add empty/loading/error states for all portfolio and watchlist views
+
+## Phase 3 — QA + Release Readiness
+- [ ] End-to-end click-flow test pass on emulator
+- [ ] End-to-end click-flow pass on internal APK
+- [ ] Performance sanity pass (launch time, scrolling, chart interactions)
+- [ ] Final app metadata + screenshots for store submission
+
+## Phase 4 — Distribution
+- [x] Internal distribution via Expo build link (no store fee)
+- [ ] Google Play Console setup (one-time fee) when ready for public launch
+- [ ] Production AAB build and staged rollout
+
+## Current command set
+- `npm run web:desktop`
+- `npm run dev:android`
+- `npm run dev:android:emulator`
+- `npm run build:android:preview`
+- `npm run build:android:prod`
