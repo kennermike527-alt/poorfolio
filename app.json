@@ -30,6 +30,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "4945b6f9-91f9-4948-9133-fda3c7da03d9"
+      }
+    },
+    "owner": "mikekenneru87o"
   }
 }
