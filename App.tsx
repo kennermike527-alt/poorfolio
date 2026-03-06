@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  PanResponder,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -138,6 +139,8 @@ export default function App() {
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [chartRange, setChartRange] = useState<ChartRange>('30D');
+  const [chartTouchIndex, setChartTouchIndex] = useState<number | null>(null);
+  const [chartWidth, setChartWidth] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [manualRefreshStepDone, setManualRefreshStepDone] = useState(false);
@@ -195,6 +198,37 @@ export default function App() {
     const max = Math.max(...vals);
     return { min, max, range: Math.max(1e-6, max - min) };
   }, [rangedHistory]);
+
+  const activeChartIndex = useMemo(() => {
+    if (rangedHistory.length === 0) return null;
+    if (chartTouchIndex == null) return rangedHistory.length - 1;
+    return Math.max(0, Math.min(rangedHistory.length - 1, chartTouchIndex));
+  }, [chartTouchIndex, rangedHistory.length]);
+
+  const activeChartPoint = useMemo(() => {
+    if (activeChartIndex == null) return null;
+    return rangedHistory[activeChartIndex] ?? null;
+  }, [activeChartIndex, rangedHistory]);
+
+  const chartDeltaVsNow = useMemo(() => {
+    if (!activeChartPoint) return { value: 0, pct: 0 };
+    const delta = summary.currentValue - activeChartPoint.value;
+    const pct = activeChartPoint.value > 0 ? (delta / activeChartPoint.value) * 100 : 0;
+    return { value: delta, pct };
+  }, [activeChartPoint, summary.currentValue]);
+
+  const chartTint = useMemo(() => {
+    const intensity = Math.min(0.3, Math.abs(chartDeltaVsNow.pct) / 100);
+    if (chartDeltaVsNow.value >= 0) return `rgba(34, 197, 94, ${intensity})`;
+    return `rgba(239, 68, 68, ${intensity})`;
+  }, [chartDeltaVsNow.pct, chartDeltaVsNow.value]);
+
+  const graphMood = useMemo(() => {
+    const pct = chartDeltaVsNow.pct;
+    if (pct >= 8) return 'giga';
+    if (pct >= 0) return 'coping';
+    return 'doomer';
+  }, [chartDeltaVsNow.pct]);
 
   const confettiChecklist = useMemo(
     () => ({
@@ -690,7 +724,27 @@ export default function App() {
     return 'doomer';
   }, [summary.pnlPct]);
 
-  const renderWojakPack = () => {
+  const updateChartTouch = (locationX: number) => {
+    if (rangedHistory.length === 0 || chartWidth <= 0) return;
+    const unit = chartWidth / rangedHistory.length;
+    const idx = Math.max(0, Math.min(rangedHistory.length - 1, Math.floor(locationX / Math.max(1, unit))));
+    setChartTouchIndex(idx);
+  };
+
+  const chartPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) >= Math.abs(g.dy),
+        onPanResponderGrant: (evt) => updateChartTouch(evt.nativeEvent.locationX),
+        onPanResponderMove: (evt) => updateChartTouch(evt.nativeEvent.locationX),
+        onPanResponderRelease: () => setChartTouchIndex(null),
+        onPanResponderTerminate: () => setChartTouchIndex(null),
+      }),
+    [chartWidth, rangedHistory.length]
+  );
+
+  const renderWojakPack = (moodKey: 'giga' | 'coping' | 'doomer') => {
     const cards = [
       { key: 'giga', emoji: '😎', label: 'Giga', hint: 'up only' },
       { key: 'coping', emoji: '😬', label: 'Coping', hint: 'sideways' },
@@ -700,7 +754,7 @@ export default function App() {
     return (
       <View style={styles.wojakPackWrap}>
         {cards.map((c) => {
-          const active = mood === c.key;
+          const active = moodKey === c.key;
           return (
             <View key={c.key} style={[styles.wojakCard, active && styles.wojakCardActive]}>
               <Text style={styles.wojakEmoji}>{c.emoji}</Text>
@@ -762,7 +816,7 @@ export default function App() {
           </View>
         </View>
 
-        {renderWojakPack()}
+        {renderWojakPack(chartTouchIndex == null ? mood : graphMood)}
 
         <View style={styles.rangeTabs}>
           {(['1D', '7D', '30D', 'ALL'] as ChartRange[]).map((r) => (
@@ -785,11 +839,22 @@ export default function App() {
           <Text style={styles.muted}>Add holdings to see growth chart.</Text>
         ) : (
           <>
-            <View style={styles.chartWrap}>
+            <View
+              style={[styles.chartWrap, { backgroundColor: chartTint }]}
+              onLayout={(evt) => setChartWidth(evt.nativeEvent.layout.width)}
+              {...chartPanResponder.panHandlers}
+            >
               {rangedHistory.map((p, idx) => {
                 const n = (p.value - chartMeta.min) / chartMeta.range;
                 const h = Math.max(6, Math.round(n * 100));
-                const isLast = idx === rangedHistory.length - 1;
+                const isSelected = idx === activeChartIndex;
+                const diffPctVsNow = summary.currentValue > 0 ? ((summary.currentValue - p.value) / summary.currentValue) * 100 : 0;
+                const alpha = Math.min(0.9, 0.25 + Math.abs(diffPctVsNow) / 25);
+                const barColor =
+                  diffPctVsNow >= 0
+                    ? `rgba(34, 197, 94, ${alpha})`
+                    : `rgba(239, 68, 68, ${alpha})`;
+
                 return (
                   <View
                     key={`${p.date}-${idx}`}
@@ -797,7 +862,9 @@ export default function App() {
                       styles.chartBar,
                       {
                         height: h,
-                        backgroundColor: isLast ? (summary.pnl >= 0 ? '#16a34a' : '#dc2626') : '#334155',
+                        backgroundColor: isSelected ? (diffPctVsNow >= 0 ? '#16a34a' : '#dc2626') : barColor,
+                        borderWidth: isSelected ? 1 : 0,
+                        borderColor: isSelected ? '#e2e8f0' : 'transparent',
                       },
                     ]}
                   />
@@ -806,9 +873,19 @@ export default function App() {
             </View>
             <View style={styles.chartLegendRow}>
               <Text style={styles.muted}>{rangedHistory[0]?.label ?? '-'}</Text>
-              <Text style={styles.muted}>{rangedHistory[Math.floor(rangedHistory.length / 2)]?.label ?? '-'}</Text>
+              <Text style={styles.muted}>{activeChartPoint?.label ?? rangedHistory[Math.floor(rangedHistory.length / 2)]?.label ?? '-'}</Text>
               <Text style={styles.muted}>{rangedHistory[rangedHistory.length - 1]?.label ?? '-'}</Text>
             </View>
+            {activeChartPoint && (
+              <View style={styles.chartDeltaRow}>
+                <Text style={styles.chartDeltaLabel}>
+                  {activeChartPoint.label}: ${activeChartPoint.value.toFixed(2)}
+                </Text>
+                <Text style={[styles.chartDeltaValue, chartDeltaVsNow.value >= 0 ? styles.green : styles.red]}>
+                  vs now {chartDeltaVsNow.value >= 0 ? '+' : ''}${chartDeltaVsNow.value.toFixed(2)} ({chartDeltaVsNow.value >= 0 ? '+' : ''}{chartDeltaVsNow.pct.toFixed(2)}%)
+                </Text>
+              </View>
+            )}
           </>
         )}
 
@@ -1561,6 +1638,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 6,
+  },
+  chartDeltaRow: {
+    marginTop: 6,
+    gap: 2,
+  },
+  chartDeltaLabel: {
+    color: '#cbd5e1',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  chartDeltaValue: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   chartLoading: {
     height: 90,
