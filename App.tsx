@@ -21,7 +21,7 @@ import * as Haptics from 'expo-haptics';
 import * as ScreenCapture from 'expo-screen-capture';
 import ConfettiCannon from 'react-native-confetti-cannon';
 
-type Screen = 'portfolio' | 'watchlist' | 'alerts';
+type Screen = 'portfolio' | 'add' | 'watchlist' | 'alerts';
 type ChartRange = '1D' | '7D' | '30D' | 'ALL';
 
 type CoinRef = {
@@ -910,22 +910,20 @@ export default function App() {
     );
   };
 
-  const renderPortfolio = () => (
+  const renderAdd = () => (
     <>
-      {renderGrowthCard()}
-
       {!celebrations.firstSyncConfettiDone && (
         <View style={styles.questCard}>
           <Text style={styles.questTitle}>Unlock confetti</Text>
           <Text style={styles.questItem}>{confettiChecklist.addedFirstPosition ? '[x]' : '[ ]'} Add your first position</Text>
-          <Text style={styles.questItem}>{confettiChecklist.refreshedManually ? '[x]' : '[ ]'} Tap Refresh (or pull-to-refresh)</Text>
+          <Text style={styles.questItem}>{confettiChecklist.refreshedManually ? '[x]' : '[ ]'} Pull down to refresh once</Text>
           <Text style={styles.questHint}>One-time celebration only. No spam.</Text>
         </View>
       )}
 
       <Text style={styles.sectionTitle}>Add position (any coin)</Text>
       <View style={styles.card}>
-        <Text style={styles.muted}>Search coins (CoinMarketCap-style universe via open coin catalog).</Text>
+        <Text style={styles.muted}>Search coins and add your position.</Text>
 
         <TextInput
           value={coinQuery}
@@ -1023,11 +1021,17 @@ export default function App() {
           <Text style={styles.buttonText}>{isAddPositionFormValid() ? 'Add position' : 'Complete fields to add'}</Text>
         </Pressable>
       </View>
+    </>
+  );
+
+  const renderPortfolio = () => (
+    <>
+      {renderGrowthCard()}
 
       <Text style={styles.sectionTitle}>Holdings</Text>
       {holdings.length === 0 ? (
         <View style={styles.card}>
-          <Text style={styles.muted}>No holdings yet. Add your first position above.</Text>
+          <Text style={styles.muted}>No holdings yet. Use the Add tab to create your first position.</Text>
         </View>
       ) : (
         holdings.map((h) => {
@@ -1229,7 +1233,7 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Poorfolio</Text>
@@ -1247,33 +1251,10 @@ export default function App() {
           >
             <Text style={styles.logoutText}>Logout</Text>
           </Pressable>
-          <Pressable
-            style={({ pressed }) => [styles.refresh, pressed && !reduceMotion && styles.pressShrink]}
-            onPress={() => {
-              void runSelectionHaptic();
-              void refreshAll('manual');
-            }}
-            hitSlop={10}
-            android_ripple={{ color: '#1e3a8a' }}
-          >
-            {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.refreshText}>Refresh</Text>}
-          </Pressable>
         </View>
       </View>
 
-      <Text style={styles.subhead}>Last refresh: {lastRefresh}</Text>
-
-      <View style={styles.tabs}>
-        {(['portfolio', 'watchlist', 'alerts'] as Screen[]).map((tab) => (
-          <Pressable
-            key={tab}
-            onPress={() => switchScreen(tab)}
-            style={({ pressed }) => [styles.tab, screen === tab && styles.tabActive, pressed && !reduceMotion && styles.pressShrink]}
-          >
-            <Text style={[styles.tabText, screen === tab && styles.tabTextActive]}>{tab.toUpperCase()}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Text style={styles.subhead}>Last refresh: {lastRefresh} · Pull down to refresh</Text>
 
       <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
         <ScrollView
@@ -1290,10 +1271,32 @@ export default function App() {
           }
         >
           {screen === 'portfolio' && renderPortfolio()}
+          {screen === 'add' && renderAdd()}
           {screen === 'watchlist' && renderWatchlist()}
           {screen === 'alerts' && renderAlerts()}
         </ScrollView>
       </Animated.View>
+
+      <View style={styles.bottomBar}>
+        {([
+          { key: 'portfolio', label: 'Portfolio' },
+          { key: 'add', label: 'Add' },
+          { key: 'watchlist', label: 'Watchlist' },
+          { key: 'alerts', label: 'Alerts' },
+        ] as Array<{ key: Screen; label: string }>).map((item) => (
+          <Pressable
+            key={item.key}
+            onPress={() => switchScreen(item.key)}
+            style={({ pressed }) => [
+              styles.bottomTab,
+              screen === item.key && styles.bottomTabActive,
+              pressed && !reduceMotion && styles.pressShrink,
+            ]}
+          >
+            <Text style={[styles.bottomTabText, screen === item.key && styles.bottomTabTextActive]}>{item.label}</Text>
+          </Pressable>
+        ))}
+      </View>
 
       {showConfetti && !reduceMotion && (
         <View pointerEvents="none" style={styles.confettiLayer}>
@@ -1363,19 +1366,38 @@ const styles = StyleSheet.create({
     backgroundColor: '#0f172a',
   },
   logoutText: { color: '#e2e8f0', fontWeight: '700' },
-  tabs: { flexDirection: 'row', paddingHorizontal: 16, gap: 8 },
-  tab: {
+  bottomBar: {
+    flexDirection: 'row',
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 10,
+    gap: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#1f2937',
+    backgroundColor: '#0b1220',
+  },
+  bottomTab: {
     flex: 1,
     borderWidth: 1,
     borderColor: '#334155',
-    borderRadius: 8,
+    borderRadius: 10,
     paddingVertical: 10,
     alignItems: 'center',
+    backgroundColor: '#0f172a',
   },
-  tabActive: { backgroundColor: '#172554', borderColor: '#60a5fa' },
-  tabText: { color: '#94a3b8', fontWeight: '700', fontSize: 12 },
-  tabTextActive: { color: '#e2e8f0' },
-  content: { padding: 16, gap: 10, paddingBottom: 28 },
+  bottomTabActive: {
+    backgroundColor: '#172554',
+    borderColor: '#60a5fa',
+  },
+  bottomTabText: {
+    color: '#94a3b8',
+    fontWeight: '700',
+    fontSize: 11,
+  },
+  bottomTabTextActive: {
+    color: '#e2e8f0',
+  },
+  content: { padding: 16, gap: 10, paddingBottom: 88 },
   sectionTitle: { color: '#e2e8f0', fontSize: 18, fontWeight: '700', marginTop: 2 },
   dashboardLabel: { color: '#93c5fd', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
   metricBig: { color: '#f8fafc', fontSize: 32, fontWeight: '800', marginTop: 2 },
