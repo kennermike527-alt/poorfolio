@@ -24,6 +24,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as ScreenCapture from 'expo-screen-capture';
 import ConfettiCannon from 'react-native-confetti-cannon';
+import { SvgXml } from 'react-native-svg';
+import { WOJAK_LABELS, WOJAK_SVGS, type WojakExpression } from './wojakSvgs';
 
 type Screen = 'portfolio' | 'add' | 'watchlist' | 'alerts';
 type ChartRange = '1D' | '7D' | '30D' | 'ALL';
@@ -71,6 +73,16 @@ const STORAGE_HOLDINGS = 'poorfolio:holdings';
 const STORAGE_CELEBRATIONS = 'poorfolio:celebrations';
 
 const AUTO_REFRESH_MS = 60_000;
+
+const expressionFromPnl = (pnlPercent: number): WojakExpression => {
+  if (pnlPercent > 40) return 'giga';
+  if (pnlPercent > 20) return 'confident';
+  if (pnlPercent > 5) return 'happy';
+  if (pnlPercent > -5) return 'neutral';
+  if (pnlPercent > -20) return 'worried';
+  if (pnlPercent > -40) return 'crying';
+  return 'doomer';
+};
 
 const DEFAULT_COINS: CoinRef[] = [
   { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
@@ -260,12 +272,7 @@ export default function App() {
     return `rgba(239, 68, 68, ${intensity})`;
   }, [chartDeltaVsNow.pct, chartDeltaVsNow.value]);
 
-  const graphMood = useMemo(() => {
-    const pct = chartDeltaVsNow.pct;
-    if (pct >= 8) return 'giga';
-    if (pct >= 0) return 'coping';
-    return 'doomer';
-  }, [chartDeltaVsNow.pct]);
+  const graphMood = useMemo(() => expressionFromPnl(chartDeltaVsNow.pct), [chartDeltaVsNow.pct]);
 
   const confettiChecklist = useMemo(
     () => ({
@@ -866,11 +873,7 @@ export default function App() {
     setHoldings((prev) => prev.filter((h) => h.id !== id));
   };
 
-  const mood = useMemo(() => {
-    if (summary.pnlPct >= 12) return 'giga';
-    if (summary.pnlPct >= 0) return 'coping';
-    return 'doomer';
-  }, [summary.pnlPct]);
+  const mood = useMemo(() => expressionFromPnl(summary.pnlPct), [summary.pnlPct]);
 
   const updateChartTouch = (locationX: number) => {
     if (rangedHistory.length === 0 || chartWidth <= 0) return;
@@ -892,24 +895,25 @@ export default function App() {
     [chartWidth, rangedHistory.length]
   );
 
-  const renderSentimentStrip = (moodKey: 'giga' | 'coping' | 'doomer') => {
-    const cards = [
-      { key: 'giga', label: 'Bullish', hint: 'Momentum favorable' },
-      { key: 'coping', label: 'Neutral', hint: 'Range / mixed' },
-      { key: 'doomer', label: 'Bearish', hint: 'Drawdown risk' },
-    ] as const;
+  const renderWojakEmotion = (moodKey: WojakExpression) => {
+    const tone =
+      moodKey === 'giga' || moodKey === 'confident' || moodKey === 'happy'
+        ? 'Bullish'
+        : moodKey === 'neutral'
+          ? 'Neutral'
+          : 'Bearish';
 
     return (
       <View style={styles.wojakPackWrap}>
-        {cards.map((c) => {
-          const active = moodKey === c.key;
-          return (
-            <View key={c.key} style={[styles.wojakCard, active && styles.wojakCardActive]}>
-              <Text style={[styles.wojakLabel, active && styles.wojakLabelActive]}>{c.label}</Text>
-              <Text style={styles.wojakHint}>{c.hint}</Text>
-            </View>
-          );
-        })}
+        <View style={styles.wojakCardActive}>
+          <View style={styles.wojakSvgWrap}>
+            <SvgXml xml={WOJAK_SVGS[moodKey]} width={72} height={72} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.wojakLabelActive}>{WOJAK_LABELS[moodKey]}</Text>
+            <Text style={styles.wojakHint}>Market mood: {tone}</Text>
+          </View>
+        </View>
       </View>
     );
   };
@@ -982,7 +986,7 @@ export default function App() {
           </View>
         )}
 
-        {renderSentimentStrip(chartTouchIndex == null ? mood : graphMood)}
+        {renderWojakEmotion(chartTouchIndex == null ? mood : graphMood)}
 
         <View style={styles.rangeTabs}>
           {(['1D', '7D', '30D', 'ALL'] as ChartRange[]).map((r) => (
@@ -1831,39 +1835,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   wojakPackWrap: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-  },
-  wojakCard: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#334155',
-    borderRadius: 10,
-    paddingVertical: 8,
-    alignItems: 'center',
-    backgroundColor: '#0f172a',
+    marginTop: 10,
   },
   wojakCardActive: {
+    borderWidth: 1,
     borderColor: '#60a5fa',
-    backgroundColor: '#172554',
+    backgroundColor: 'rgba(23,37,84,0.85)',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  wojakEmoji: {
-    fontSize: 20,
-    marginBottom: 2,
-  },
-  wojakLabel: {
-    color: '#cbd5e1',
-    fontWeight: '800',
-    fontSize: 12,
+  wojakSvgWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#334155',
   },
   wojakLabelActive: {
     color: '#dbeafe',
+    fontWeight: '800',
+    fontSize: 15,
   },
   wojakHint: {
-    color: '#64748b',
-    fontSize: 11,
-    marginTop: 1,
+    color: '#9fb1d1',
+    fontSize: 12,
+    marginTop: 2,
   },
   allocWrap: {
     marginTop: 8,
