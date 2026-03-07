@@ -177,6 +177,7 @@ export default function App() {
   const [coinCatalog, setCoinCatalog] = useState<CoinRef[]>(DEFAULT_COINS);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [coinQuery, setCoinQuery] = useState('');
+  const [coinResultLimit, setCoinResultLimit] = useState(12);
   const [selectedCoin, setSelectedCoin] = useState<CoinRef | null>(DEFAULT_COINS[0]);
 
   const [prices, setPrices] = useState<PriceMap>({});
@@ -219,13 +220,47 @@ export default function App() {
 
   const watchlistCoins = useMemo(() => trackedCoins.filter((c) => !heldCoinIds.has(c.id)), [trackedCoins, heldCoinIds]);
 
-  const filteredCoins = useMemo(() => {
+  const symbolVariantCount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of coinCatalog) {
+      map.set(c.symbol, (map.get(c.symbol) ?? 0) + 1);
+    }
+    return map;
+  }, [coinCatalog]);
+
+  const rankedCoins = useMemo(() => {
     const q = coinQuery.trim().toLowerCase();
     if (!q) return [];
-    return coinCatalog
-      .filter((c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q))
-      .slice(0, 12);
+
+    const scored = coinCatalog
+      .map((c) => {
+        const s = c.symbol.toLowerCase();
+        const n = c.name.toLowerCase();
+        const id = c.id.toLowerCase();
+
+        let score = 999;
+        if (s === q) score = 0;
+        else if (s.startsWith(q)) score = 1;
+        else if (id === q || n === q) score = 2;
+        else if (id.startsWith(q) || n.startsWith(q)) score = 3;
+        else if (s.includes(q)) score = 4;
+        else if (n.includes(q) || id.includes(q)) score = 5;
+
+        return { coin: c, score };
+      })
+      .filter((x) => x.score < 999)
+      .sort((a, b) => {
+        if (a.score !== b.score) return a.score - b.score;
+        if (a.coin.symbol.length !== b.coin.symbol.length) return a.coin.symbol.length - b.coin.symbol.length;
+        return a.coin.name.localeCompare(b.coin.name);
+      })
+      .map((x) => x.coin);
+
+    return scored;
   }, [coinCatalog, coinQuery]);
+
+  const filteredCoins = useMemo(() => rankedCoins.slice(0, coinResultLimit), [rankedCoins, coinResultLimit]);
+  const hasMoreCoinResults = rankedCoins.length > filteredCoins.length;
 
   const summary = useMemo(() => {
     let costBasis = 0;
@@ -561,6 +596,10 @@ export default function App() {
     void persistHoldings(holdings);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holdings, authReady]);
+
+  useEffect(() => {
+    setCoinResultLimit(12);
+  }, [coinQuery]);
 
   useEffect(() => {
     const token =
@@ -1206,27 +1245,45 @@ export default function App() {
 
         {catalogLoading && <Text style={styles.muted}>Loading coin catalog...</Text>}
 
+        {!catalogLoading && coinQuery.trim().length > 0 && rankedCoins.length === 0 && (
+          <Text style={styles.muted}>No matches found. Try coin ID (e.g. bitcoin) or full name.</Text>
+        )}
+
         {filteredCoins.length > 0 && (
-          <View style={styles.suggestionWrap}>
-            {filteredCoins.map((coin) => (
-              <Pressable
-                key={coin.id}
-                style={({ pressed }) => [
-                  styles.suggestionChip,
-                  selectedCoin?.id === coin.id && styles.suggestionChipActive,
-                  pressed && !reduceMotion && styles.pressShrink,
-                ]}
-                onPress={() => {
-                  setSelectedCoin(coin);
-                  setSymbolInput(coin.symbol);
-                  setCoinQuery(`${coin.name} (${coin.symbol})`);
-                }}
-              >
-                <Text style={styles.suggestionText}>{coin.name}</Text>
-                <Text style={styles.muted}>{coin.symbol}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <>
+            <View style={styles.suggestionWrap}>
+              {filteredCoins.map((coin) => (
+                <Pressable
+                  key={coin.id}
+                  style={({ pressed }) => [
+                    styles.suggestionChip,
+                    selectedCoin?.id === coin.id && styles.suggestionChipActive,
+                    pressed && !reduceMotion && styles.pressShrink,
+                  ]}
+                  onPress={() => {
+                    setSelectedCoin(coin);
+                    setSymbolInput(coin.symbol);
+                    setCoinQuery(`${coin.name} (${coin.symbol})`);
+                  }}
+                >
+                  <Text style={styles.suggestionText}>{coin.name}</Text>
+                  <Text style={styles.suggestionMeta}>{coin.symbol} · {coin.id}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <View style={styles.suggestionFooter}>
+              <Text style={styles.suggestionCount}>Showing {filteredCoins.length} of {rankedCoins.length} matches</Text>
+              {hasMoreCoinResults && (
+                <Pressable
+                  style={({ pressed }) => [styles.suggestionMoreBtn, pressed && !reduceMotion && styles.pressShrink]}
+                  onPress={() => setCoinResultLimit((v) => v + 12)}
+                >
+                  <Text style={styles.suggestionMoreText}>Show more</Text>
+                </Pressable>
+              )}
+            </View>
+          </>
         )}
 
         {(() => {
@@ -1234,11 +1291,16 @@ export default function App() {
           if (!activeCoin) return null;
           const px = prices[activeCoin.id] ?? 0;
           const ch = changes[activeCoin.id] ?? 0;
+          const symbolVariants = symbolVariantCount.get(activeCoin.symbol) ?? 1;
           return (
             <View style={styles.activeCoinCard}>
               <View>
                 <Text style={styles.activeCoinTitle}>{activeCoin.symbol}</Text>
                 <Text style={styles.activeCoinSub}>{activeCoin.name}</Text>
+                <Text style={styles.activeCoinId}>ID: {activeCoin.id}</Text>
+                {symbolVariants > 1 && (
+                  <Text style={styles.activeCoinWarn}>Ticker collision: {symbolVariants} coins use {activeCoin.symbol}</Text>
+                )}
               </View>
               <View style={styles.activeCoinRight}>
                 <Text style={styles.activeCoinPrice}>${px.toFixed(4)}</Text>
@@ -1905,6 +1967,37 @@ const styles = StyleSheet.create({
     color: '#e2e8f0',
     fontWeight: '700',
   },
+  suggestionMeta: {
+    color: '#94a3b8',
+    marginTop: 1,
+    fontSize: 12,
+  },
+  suggestionFooter: {
+    marginTop: 2,
+    marginBottom: 4,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  suggestionCount: {
+    color: '#8ea1c1',
+    fontSize: 11,
+    flex: 1,
+  },
+  suggestionMoreBtn: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#0f172a',
+  },
+  suggestionMoreText: {
+    color: '#cbd5e1',
+    fontWeight: '700',
+    fontSize: 12,
+  },
   activeCoinCard: {
     borderWidth: 1,
     borderColor: '#334155',
@@ -1926,6 +2019,17 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
     fontSize: 12,
     marginTop: 1,
+  },
+  activeCoinId: {
+    color: '#7f8ea8',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  activeCoinWarn: {
+    color: '#f59e0b',
+    fontSize: 11,
+    marginTop: 2,
+    fontWeight: '700',
   },
   activeCoinRight: {
     alignItems: 'flex-end',

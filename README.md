@@ -6,6 +6,7 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 
 - Manual portfolio entries (coin, amount, buy price, **buy date**)
 - Search + add **any coin** from open market catalog (CoinGecko-backed, CoinMarketCap-style coverage)
+- Ranked search + symbol disambiguation (`symbol · id`) + “show more” result pagination
 - Live prices + 24h change for tracked coins
 - Portfolio value + PnL summary
 - **Default top card growth graph** (portfolio history rebuilt from buy dates + historical coin prices)
