@@ -25,7 +25,8 @@ import * as Haptics from 'expo-haptics';
 import * as ScreenCapture from 'expo-screen-capture';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import { SvgXml } from 'react-native-svg';
-import { WOJAK_LABELS, WOJAK_SVGS, type WojakExpression } from './wojakSvgs';
+import { WOJAK_LABELS, WOJAK_SVGS } from './wojakSvgs';
+import type { WojakExpression } from './wojakSvgs';
 
 type Screen = 'portfolio' | 'add' | 'watchlist' | 'alerts';
 type ChartRange = '1D' | '7D' | '30D' | 'ALL';
@@ -903,15 +904,23 @@ export default function App() {
           ? 'Neutral'
           : 'Bearish';
 
+    const refPoint = activeChartPoint ?? rangedHistory[rangedHistory.length - 1] ?? null;
+
     return (
       <View style={styles.wojakPackWrap}>
         <View style={styles.wojakCardActive}>
           <View style={styles.wojakSvgWrap}>
-            <SvgXml xml={WOJAK_SVGS[moodKey]} width={72} height={72} />
+            <SvgXml xml={WOJAK_SVGS[moodKey]} width={96} height={96} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.wojakLabelActive}>{WOJAK_LABELS[moodKey]}</Text>
             <Text style={styles.wojakHint}>Market mood: {tone}</Text>
+            {refPoint && (
+              <View style={styles.wojakMetaBlock}>
+                <Text style={styles.wojakMetaDate}>{refPoint.label}</Text>
+                <Text style={styles.wojakMetaValue}>${refPoint.value.toFixed(2)}</Text>
+              </View>
+            )}
           </View>
         </View>
       </View>
@@ -1840,31 +1849,53 @@ const styles = StyleSheet.create({
   wojakCardActive: {
     borderWidth: 1,
     borderColor: '#60a5fa',
-    backgroundColor: 'rgba(23,37,84,0.85)',
+    backgroundColor: 'rgba(23,37,84,0.9)',
     borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
   wojakSvgWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 10,
+    width: 96,
+    height: 96,
+    borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: '#334155',
+    backgroundColor: '#0b0f1a',
   },
   wojakLabelActive: {
     color: '#dbeafe',
     fontWeight: '800',
-    fontSize: 15,
+    fontSize: 17,
   },
   wojakHint: {
     color: '#9fb1d1',
     fontSize: 12,
     marginTop: 2,
+  },
+  wojakMetaBlock: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    backgroundColor: 'rgba(2,6,23,0.55)',
+    alignSelf: 'flex-start',
+  },
+  wojakMetaDate: {
+    color: '#93c5fd',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  wojakMetaValue: {
+    color: '#f8fafc',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 1,
   },
   allocWrap: {
     marginTop: 8,
