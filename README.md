@@ -9,11 +9,11 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - Live prices + 24h change for tracked coins
 - Portfolio value + PnL summary
 - **Default top card growth graph** (portfolio history rebuilt from buy dates + historical coin prices)
-- **Blockfolio-inspired dashboard** (hero net worth, growth chart, allocation bars)
-- **Wojak meme mood pack** (Giga / Coping / Doomer state cards)
-- Local auth gate (register/login) with optional auto-generated demo credentials
+- **Pro dashboard polish** (clearer metric hierarchy, details panel, allocation bars)
+- Interactive chart scrub (`vs now` delta + sentiment strip)
+- Local auth gate (register/login) + optional **Google social login**
 - Watchlist screen
-- **Social sharing**: share current portfolio snapshot via native share sheet
+- Screenshot warning for green-balance flex moments
 - Price alerts placeholder screen (UI stub)
 - Ad placeholders:
   - banner placeholder blocks
@@ -36,8 +36,9 @@ npm start
 ## Notes
 
 - Holdings + local user/session are persisted with AsyncStorage.
-- Auth is local-only (no backend yet) to keep shipping flow fast.
+- Auth is local-first (no app backend yet), with optional Google OAuth login client-side.
 - First launch auto-bootstraps a local account/session (`autoboot@poorfolio.app`) so no manual signup blocker.
+- Google OAuth configuration steps: `GOOGLE_LOGIN_SETUP.md`.
 - Ads are placeholders only in v1 (ready spot for AdMob or another provider).
 
 ## App Store prep (already scaffolded)

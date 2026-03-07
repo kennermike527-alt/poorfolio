@@ -16,6 +16,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+import * as Google from 'expo-auth-session/providers/google';
+import * as WebBrowser from 'expo-web-browser';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as ScreenCapture from 'expo-screen-capture';
@@ -88,6 +91,8 @@ const parseYmd = (s: string): Date | null => {
 const toYmd = (d: Date): string =>
   `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 
+WebBrowser.maybeCompleteAuthSession();
+
 const daysBetween = (a: Date, b: Date): number => {
   const ms = Math.abs(b.getTime() - a.getTime());
   return Math.max(1, Math.ceil(ms / (24 * 60 * 60 * 1000)));
@@ -120,6 +125,27 @@ export default function App() {
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmInput, setConfirmInput] = useState('');
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const googleAuthConfig = ((Constants.expoConfig?.extra as Record<string, unknown> | undefined)?.googleAuth ?? {}) as {
+    expoClientId?: string;
+    androidClientId?: string;
+    iosClientId?: string;
+    webClientId?: string;
+  };
+
+  const googleConfigured =
+    !!googleAuthConfig.expoClientId ||
+    !!googleAuthConfig.androidClientId ||
+    !!googleAuthConfig.iosClientId ||
+    !!googleAuthConfig.webClientId;
+
+  const [googleRequest, googleResponse, promptGoogleAuth] = Google.useAuthRequest({
+    clientId: googleAuthConfig.expoClientId || googleAuthConfig.webClientId,
+    androidClientId: googleAuthConfig.androidClientId,
+    iosClientId: googleAuthConfig.iosClientId,
+    webClientId: googleAuthConfig.webClientId,
+  });
 
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [symbolInput, setSymbolInput] = useState('BTC');
@@ -398,6 +424,71 @@ export default function App() {
     }
   };
 
+  const signInWithGoogleToken = async (accessToken: string) => {
+    try {
+      const profileResp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      if (!profileResp.ok) {
+        throw new Error(`Google profile request failed: ${profileResp.status}`);
+      }
+
+      const profile = (await profileResp.json()) as { email?: string };
+      const email = (profile.email ?? '').trim().toLowerCase();
+      if (!email.includes('@')) {
+        throw new Error('Google account did not return a valid email');
+      }
+
+      const nextUser: AppUser = {
+        email,
+        password: 'GOOGLE_OAUTH',
+        createdAt: new Date().toISOString(),
+      };
+
+      await Promise.all([
+        AsyncStorage.setItem(STORAGE_USER, JSON.stringify(nextUser)),
+        AsyncStorage.setItem(STORAGE_SESSION, '1'),
+      ]);
+
+      setSavedUser(nextUser);
+      setEmailInput(nextUser.email);
+      setPasswordInput('');
+      setConfirmInput('');
+      setAuthMode('login');
+      setIsAuthed(true);
+    } catch (err) {
+      console.warn(err);
+      Alert.alert('Google sign-in failed', 'Could not complete Google login. Check OAuth client IDs in app config.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const startGoogleSignIn = async () => {
+    if (!googleConfigured) {
+      Alert.alert('Google login not configured', 'Set Google OAuth client IDs in app.json > expo.extra.googleAuth first.');
+      return;
+    }
+    if (!googleRequest) {
+      Alert.alert('Google login not ready', 'OAuth request is still initializing. Try again in a second.');
+      return;
+    }
+
+    try {
+      void runSelectionHaptic();
+      setGoogleLoading(true);
+      const result = await promptGoogleAuth();
+      if (result.type !== 'success') {
+        setGoogleLoading(false);
+      }
+    } catch (err) {
+      console.warn(err);
+      setGoogleLoading(false);
+      Alert.alert('Google sign-in failed', 'Could not open Google sign-in flow.');
+    }
+  };
+
   const logout = async () => {
     try {
       await AsyncStorage.setItem(STORAGE_SESSION, '0');
@@ -427,6 +518,23 @@ export default function App() {
     void persistHoldings(holdings);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holdings, authReady]);
+
+  useEffect(() => {
+    const token =
+      googleResponse?.type === 'success'
+        ? googleResponse.authentication?.accessToken ?? (googleResponse.params as { access_token?: string } | undefined)?.access_token
+        : null;
+
+    if (!token) {
+      if (googleResponse && googleResponse.type !== 'success') {
+        setGoogleLoading(false);
+      }
+      return;
+    }
+
+    void signInWithGoogleToken(token);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleResponse]);
 
   useEffect(() => {
     if (!isAuthed) return;
@@ -1235,12 +1343,28 @@ export default function App() {
             <Text style={styles.buttonText}>{authMode === 'register' ? 'Create account' : 'Login'}</Text>
           </Pressable>
 
+          <Pressable
+            style={({ pressed }) => [
+              styles.googleButton,
+              (!googleConfigured || googleLoading || !googleRequest) && styles.googleButtonDisabled,
+              pressed && !reduceMotion && styles.pressShrink,
+            ]}
+            onPress={startGoogleSignIn}
+            disabled={!googleConfigured || googleLoading || !googleRequest}
+          >
+            <Text style={styles.googleButtonText}>{googleLoading ? 'Opening Google...' : 'Continue with Google'}</Text>
+          </Pressable>
+
+          {!googleConfigured && (
+            <Text style={styles.muted}>Google OAuth client IDs not configured yet (see GOOGLE_LOGIN_SETUP.md).</Text>
+          )}
+
           <Pressable style={styles.ghostButton} onPress={quickCreateDemoAccount}>
             <Text style={styles.ghostButtonText}>Auto-create demo credentials</Text>
           </Pressable>
 
           <Text style={styles.muted}>
-            Local-only auth for MVP shipping. No external signup required.
+            Local auth + optional Google social login.
           </Text>
         </View>
       </ScrollView>
@@ -1563,6 +1687,23 @@ const styles = StyleSheet.create({
     elevation: 0,
   },
   buttonText: { color: '#fff', fontWeight: '700' },
+  googleButton: {
+    borderWidth: 1,
+    borderColor: '#1d4ed8',
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    marginTop: 6,
+    backgroundColor: '#0b1736',
+  },
+  googleButtonDisabled: {
+    borderColor: '#334155',
+    backgroundColor: '#0f172a',
+  },
+  googleButtonText: {
+    color: '#dbeafe',
+    fontWeight: '700',
+  },
   ghostButton: {
     borderWidth: 1,
     borderColor: '#334155',

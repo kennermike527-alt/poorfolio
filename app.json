@@ -34,8 +34,17 @@
     "extra": {
       "eas": {
         "projectId": "4945b6f9-91f9-4948-9133-fda3c7da03d9"
+      },
+      "googleAuth": {
+        "expoClientId": "",
+        "androidClientId": "",
+        "iosClientId": "",
+        "webClientId": ""
       }
     },
-    "owner": "mikekenneru87o"
+    "owner": "mikekenneru87o",
+    "plugins": [
+      "expo-web-browser"
+    ]
   }
 }
