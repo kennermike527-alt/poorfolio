@@ -145,6 +145,8 @@ export default function App() {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [manualRefreshStepDone, setManualRefreshStepDone] = useState(false);
+  const [showHeroDetails, setShowHeroDetails] = useState(false);
+  const [refreshPulse, setRefreshPulse] = useState(false);
   const [celebrations, setCelebrations] = useState<CelebrationState>({ firstSyncConfettiDone: false });
 
   const contentOpacity = useRef(new Animated.Value(1)).current;
@@ -431,6 +433,13 @@ export default function App() {
     void refreshAll('auto');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holdings, isAuthed]);
+
+  useEffect(() => {
+    if (lastRefresh === 'never') return;
+    setRefreshPulse(true);
+    const t = setTimeout(() => setRefreshPulse(false), 1400);
+    return () => clearTimeout(t);
+  }, [lastRefresh]);
 
   useEffect(() => {
     if (!canTriggerFirstConfetti) return;
@@ -793,30 +802,49 @@ export default function App() {
       >
         <View style={styles.summaryRow}>
           <View style={styles.summaryLeft}>
-            <Text style={styles.dashboardLabel}>Portfolio overview</Text>
+            <Text style={styles.dashboardLabel}>Portfolio value</Text>
             <Text style={styles.metricBig}>${summary.currentValue.toFixed(2)}</Text>
-            <Text style={styles.metric}>Cost basis: ${summary.costBasis.toFixed(2)}</Text>
             <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
-              PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
+              PnL: {summary.pnl >= 0 ? '+' : ''}${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
             </Text>
-            <Text style={styles.muted}>Positions: {holdings.length} | Coins tracked: {trackedCoins.length}</Text>
+          </View>
+          <View style={[styles.pnlBadge, summary.pnl >= 0 ? styles.pnlBadgeUp : styles.pnlBadgeDown]}>
+            <Text style={styles.pnlBadgeLabel}>24h stance</Text>
+            <Text style={styles.pnlBadgeValue}>{summary.pnl >= 0 ? 'UP' : 'DOWN'}</Text>
           </View>
         </View>
 
-        <View style={styles.kpiRow}>
-          <View style={styles.kpiChip}>
-            <Text style={styles.kpiLabel}>Mood</Text>
-            <Text style={styles.kpiValue}>{mood.toUpperCase()}</Text>
+        <View style={styles.heroStatsRow}>
+          <View style={styles.heroStatCard}>
+            <Text style={styles.heroStatLabel}>Cost basis</Text>
+            <Text style={styles.heroStatValue}>${summary.costBasis.toFixed(2)}</Text>
           </View>
-          <View style={styles.kpiChip}>
-            <Text style={styles.kpiLabel}>24h movers</Text>
-            <Text style={styles.kpiValue}>{Object.keys(changes).length}</Text>
+          <View style={styles.heroStatCard}>
+            <Text style={styles.heroStatLabel}>Positions</Text>
+            <Text style={styles.heroStatValue}>{holdings.length}</Text>
           </View>
-          <View style={styles.kpiChip}>
-            <Text style={styles.kpiLabel}>Refresh</Text>
-            <Text style={styles.kpiValue}>{lastRefresh === 'never' ? '—' : 'LIVE'}</Text>
+          <View style={styles.heroStatCard}>
+            <Text style={styles.heroStatLabel}>Coins tracked</Text>
+            <Text style={styles.heroStatValue}>{trackedCoins.length}</Text>
           </View>
         </View>
+
+        <Pressable
+          style={({ pressed }) => [styles.detailsToggle, pressed && !reduceMotion && styles.pressShrink]}
+          onPress={() => setShowHeroDetails((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={showHeroDetails ? 'Hide portfolio details' : 'Show portfolio details'}
+        >
+          <Text style={styles.detailsToggleText}>{showHeroDetails ? 'Hide details' : 'Show details'}</Text>
+        </Pressable>
+
+        {showHeroDetails && (
+          <View style={styles.detailsPanel}>
+            <Text style={styles.detailsPanelText}>24h movers: {Object.keys(changes).length}</Text>
+            <Text style={styles.detailsPanelText}>Last refresh: {lastRefresh}</Text>
+            <Text style={styles.detailsPanelText}>Pull down anywhere to refresh prices.</Text>
+          </View>
+        )}
 
         {renderSentimentStrip(chartTouchIndex == null ? mood : graphMood)}
 
@@ -1007,6 +1035,8 @@ export default function App() {
         />
         <Pressable
           disabled={!isAddPositionFormValid()}
+          accessibilityRole="button"
+          accessibilityLabel="Add position"
           style={({ pressed }) => [
             styles.button,
             !isAddPositionFormValid() && styles.buttonDisabled,
@@ -1246,6 +1276,8 @@ export default function App() {
               void runSelectionHaptic();
               void logout();
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Log out"
             hitSlop={10}
             android_ripple={{ color: '#1f2937' }}
           >
@@ -1254,7 +1286,7 @@ export default function App() {
         </View>
       </View>
 
-      <Text style={styles.subhead}>Last refresh: {lastRefresh} · Pull down to refresh</Text>
+      <Text style={[styles.subhead, refreshPulse && styles.subheadPulse]}>Last refresh: {lastRefresh} | Pull down to refresh</Text>
 
       <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
         <ScrollView
@@ -1287,6 +1319,9 @@ export default function App() {
           <Pressable
             key={item.key}
             onPress={() => switchScreen(item.key)}
+            accessibilityRole="tab"
+            accessibilityLabel={`${item.label} tab`}
+            accessibilityState={{ selected: screen === item.key }}
             style={({ pressed }) => [
               styles.bottomTab,
               screen === item.key && styles.bottomTabActive,
@@ -1327,7 +1362,8 @@ const styles = StyleSheet.create({
   },
   title: { color: '#fff', fontSize: 28, fontWeight: '800' },
   headerUser: { color: '#64748b', fontSize: 12, marginTop: 2 },
-  subhead: { color: '#94a3b8', paddingHorizontal: 16, marginBottom: 8 },
+  subhead: { color: '#cbd5e1', paddingHorizontal: 16, marginBottom: 8, fontSize: 13 },
+  subheadPulse: { color: '#dbeafe' },
   bootWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   authWrap: { padding: 16, gap: 10, paddingTop: 36, paddingBottom: 28 },
   authTagline: { color: '#93c5fd', marginBottom: 8 },
@@ -1398,21 +1434,77 @@ const styles = StyleSheet.create({
     color: '#e2e8f0',
   },
   content: { padding: 16, gap: 10, paddingBottom: 88 },
-  sectionTitle: { color: '#e2e8f0', fontSize: 18, fontWeight: '700', marginTop: 2 },
-  dashboardLabel: { color: '#93c5fd', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
-  metricBig: { color: '#f8fafc', fontSize: 32, fontWeight: '800', marginTop: 2 },
-  kpiRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  kpiChip: {
+  sectionTitle: { color: '#e2e8f0', fontSize: 19, fontWeight: '700', marginTop: 4 },
+  dashboardLabel: { color: '#bfdbfe', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
+  metricBig: { color: '#f8fafc', fontSize: 34, fontWeight: '800', marginTop: 2 },
+  pnlBadge: {
+    minWidth: 78,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  pnlBadgeUp: {
+    borderColor: '#16a34a',
+    backgroundColor: 'rgba(22,163,74,0.16)',
+  },
+  pnlBadgeDown: {
+    borderColor: '#dc2626',
+    backgroundColor: 'rgba(220,38,38,0.14)',
+  },
+  pnlBadgeLabel: {
+    color: '#cbd5e1',
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  pnlBadgeValue: {
+    color: '#f8fafc',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  heroStatsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  heroStatCard: {
     flex: 1,
     borderWidth: 1,
     borderColor: '#334155',
     borderRadius: 10,
-    paddingVertical: 7,
+    paddingVertical: 8,
     paddingHorizontal: 8,
-    backgroundColor: 'rgba(15,23,42,0.6)',
+    backgroundColor: 'rgba(15,23,42,0.62)',
   },
-  kpiLabel: { color: '#93c5fd', fontSize: 11, fontWeight: '700' },
-  kpiValue: { color: '#e2e8f0', fontSize: 12, fontWeight: '800', marginTop: 2 },
+  heroStatLabel: { color: '#93c5fd', fontSize: 11, fontWeight: '700' },
+  heroStatValue: { color: '#f8fafc', fontSize: 13, fontWeight: '800', marginTop: 2 },
+  detailsToggle: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginTop: 8,
+    backgroundColor: '#0f172a',
+  },
+  detailsToggleText: {
+    color: '#cbd5e1',
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  detailsPanel: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    backgroundColor: 'rgba(15,23,42,0.62)',
+    padding: 9,
+    gap: 2,
+  },
+  detailsPanelText: {
+    color: '#dbeafe',
+    fontSize: 12,
+  },
   card: {
     backgroundColor: '#111827',
     borderColor: '#1f2937',
@@ -1481,7 +1573,7 @@ const styles = StyleSheet.create({
   },
   ghostButtonText: { color: '#cbd5e1', fontWeight: '700' },
   metric: { color: '#e2e8f0' },
-  muted: { color: '#94a3b8' },
+  muted: { color: '#b9c6db' },
   green: { color: '#22c55e', fontWeight: '700' },
   red: { color: '#ef4444', fontWeight: '700' },
   holdingCard: {
