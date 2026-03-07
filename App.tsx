@@ -6,6 +6,7 @@ import {
   Animated,
   AppState,
   PanResponder,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -68,6 +69,8 @@ const STORAGE_USER = 'poorfolio:user';
 const STORAGE_SESSION = 'poorfolio:session';
 const STORAGE_HOLDINGS = 'poorfolio:holdings';
 const STORAGE_CELEBRATIONS = 'poorfolio:celebrations';
+
+const AUTO_REFRESH_MS = 60_000;
 
 const DEFAULT_COINS: CoinRef[] = [
   { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
@@ -135,16 +138,17 @@ export default function App() {
   };
 
   const googleConfigured =
-    !!googleAuthConfig.expoClientId ||
-    !!googleAuthConfig.androidClientId ||
-    !!googleAuthConfig.iosClientId ||
-    !!googleAuthConfig.webClientId;
+    Platform.OS === 'android'
+      ? !!googleAuthConfig.androidClientId
+      : Platform.OS === 'ios'
+        ? !!googleAuthConfig.iosClientId
+        : !!(googleAuthConfig.webClientId || googleAuthConfig.expoClientId);
 
   const [googleRequest, googleResponse, promptGoogleAuth] = Google.useAuthRequest({
-    clientId: googleAuthConfig.expoClientId || googleAuthConfig.webClientId,
-    androidClientId: googleAuthConfig.androidClientId,
-    iosClientId: googleAuthConfig.iosClientId,
-    webClientId: googleAuthConfig.webClientId,
+    clientId: googleAuthConfig.expoClientId || googleAuthConfig.webClientId || 'MISSING_WEB_CLIENT_ID',
+    androidClientId: googleAuthConfig.androidClientId || 'MISSING_ANDROID_CLIENT_ID',
+    iosClientId: googleAuthConfig.iosClientId || 'MISSING_IOS_CLIENT_ID',
+    webClientId: googleAuthConfig.webClientId || 'MISSING_WEB_CLIENT_ID',
   });
 
   const [holdings, setHoldings] = useState<Holding[]>([]);
@@ -178,6 +182,8 @@ export default function App() {
   const contentOpacity = useRef(new Animated.Value(1)).current;
   const appStateRef = useRef(AppState.currentState);
   const screenshotWarnTsRef = useRef(0);
+  const autoRefreshBusyRef = useRef(false);
+  const refreshAllRef = useRef<(source?: 'auto' | 'manual') => Promise<void>>(async () => undefined);
 
   const trackedCoins = useMemo(() => {
     const map = new Map<string, CoinRef>();
@@ -767,12 +773,34 @@ export default function App() {
   };
 
   const refreshAll = async (source: 'auto' | 'manual' = 'auto') => {
-    if (source === 'manual' && holdings.length > 0) {
-      setManualRefreshStepDone(true);
+    if (autoRefreshBusyRef.current) return;
+    autoRefreshBusyRef.current = true;
+
+    try {
+      if (source === 'manual' && holdings.length > 0) {
+        setManualRefreshStepDone(true);
+      }
+      await refreshPrices();
+      await refreshHistory();
+    } finally {
+      autoRefreshBusyRef.current = false;
     }
-    await refreshPrices();
-    await refreshHistory();
   };
+
+  useEffect(() => {
+    refreshAllRef.current = refreshAll;
+  }, [refreshAll]);
+
+  useEffect(() => {
+    if (!isAuthed) return;
+
+    const interval = setInterval(() => {
+      if (appStateRef.current !== 'active') return;
+      void refreshAllRef.current('auto');
+    }, AUTO_REFRESH_MS);
+
+    return () => clearInterval(interval);
+  }, [isAuthed]);
 
   const getActiveCoinForForm = (): CoinRef | null => selectedCoin ?? resolveCoin(symbolInput);
 
@@ -1410,7 +1438,9 @@ export default function App() {
         </View>
       </View>
 
-      <Text style={[styles.subhead, refreshPulse && styles.subheadPulse]}>Last refresh: {lastRefresh} | Pull down to refresh</Text>
+      <Text style={[styles.subhead, refreshPulse && styles.subheadPulse]}>
+        Last refresh: {lastRefresh} | Auto refresh every 60s | Pull down to refresh
+      </Text>
 
       <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
         <ScrollView
