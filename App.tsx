@@ -25,6 +25,7 @@ import * as Haptics from 'expo-haptics';
 import * as ScreenCapture from 'expo-screen-capture';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import { SvgXml } from 'react-native-svg';
+import { fetchRemotePortfolio, isCloudSyncConfigured, upsertRemotePortfolio } from './cloudSync';
 import { WOJAK_LABELS, WOJAK_SVGS } from './wojakSvgs';
 import type { WojakExpression } from './wojakSvgs';
 
@@ -71,6 +72,7 @@ type CelebrationState = {
 const STORAGE_USER = 'poorfolio:user';
 const STORAGE_SESSION = 'poorfolio:session';
 const STORAGE_HOLDINGS = 'poorfolio:holdings';
+const STORAGE_HOLDINGS_EDITED_AT = 'poorfolio:holdings_edited_at';
 const STORAGE_CELEBRATIONS = 'poorfolio:celebrations';
 
 const AUTO_REFRESH_MS = 60_000;
@@ -157,6 +159,8 @@ export default function App() {
         ? !!googleAuthConfig.iosClientId
         : !!(googleAuthConfig.webClientId || googleAuthConfig.expoClientId);
 
+  const cloudSyncConfigured = isCloudSyncConfigured();
+
   const [googleRequest, googleResponse, promptGoogleAuth] = Google.useAuthRequest({
     clientId: googleAuthConfig.expoClientId || googleAuthConfig.webClientId || 'MISSING_WEB_CLIENT_ID',
     androidClientId: googleAuthConfig.androidClientId || 'MISSING_ANDROID_CLIENT_ID',
@@ -191,12 +195,18 @@ export default function App() {
   const [showHeroDetails, setShowHeroDetails] = useState(false);
   const [refreshPulse, setRefreshPulse] = useState(false);
   const [celebrations, setCelebrations] = useState<CelebrationState>({ firstSyncConfettiDone: false });
+  const [localHoldingsEditedAt, setLocalHoldingsEditedAt] = useState<string>(new Date(0).toISOString());
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'off' | 'syncing' | 'ok' | 'error'>('off');
+  const [lastCloudSync, setLastCloudSync] = useState<string>('never');
 
   const contentOpacity = useRef(new Animated.Value(1)).current;
   const appStateRef = useRef(AppState.currentState);
   const screenshotWarnTsRef = useRef(0);
   const autoRefreshBusyRef = useRef(false);
+  const cloudSyncBusyRef = useRef(false);
+  const applyingRemoteHoldingsRef = useRef(false);
   const refreshAllRef = useRef<(source?: 'auto' | 'manual') => Promise<void>>(async () => undefined);
+  const runCloudSyncRef = useRef<(reason?: 'startup' | 'interval' | 'holdings_change') => Promise<void>>(async () => undefined);
 
   const trackedCoins = useMemo(() => {
     const map = new Map<string, CoinRef>();
@@ -291,11 +301,12 @@ export default function App() {
 
   const bootstrapSession = async () => {
     try {
-      const [userRaw, sessionRaw, holdingsRaw, celebrationsRaw] = await Promise.all([
+      const [userRaw, sessionRaw, holdingsRaw, celebrationsRaw, holdingsEditedRaw] = await Promise.all([
         AsyncStorage.getItem(STORAGE_USER),
         AsyncStorage.getItem(STORAGE_SESSION),
         AsyncStorage.getItem(STORAGE_HOLDINGS),
         AsyncStorage.getItem(STORAGE_CELEBRATIONS),
+        AsyncStorage.getItem(STORAGE_HOLDINGS_EDITED_AT),
       ]);
 
       if (userRaw) {
@@ -324,6 +335,14 @@ export default function App() {
       if (holdingsRaw) {
         const parsed = JSON.parse(holdingsRaw) as Holding[];
         if (Array.isArray(parsed)) setHoldings(parsed);
+      }
+
+      if (holdingsEditedRaw) {
+        setLocalHoldingsEditedAt(holdingsEditedRaw);
+      } else {
+        const nowIso = new Date().toISOString();
+        setLocalHoldingsEditedAt(nowIso);
+        await AsyncStorage.setItem(STORAGE_HOLDINGS_EDITED_AT, nowIso);
       }
 
       if (celebrationsRaw) {
@@ -355,6 +374,16 @@ export default function App() {
   const persistCelebrations = async (next: CelebrationState) => {
     try {
       await AsyncStorage.setItem(STORAGE_CELEBRATIONS, JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
+  const markLocalHoldingsEditedNow = async () => {
+    const nowIso = new Date().toISOString();
+    setLocalHoldingsEditedAt(nowIso);
+    try {
+      await AsyncStorage.setItem(STORAGE_HOLDINGS_EDITED_AT, nowIso);
     } catch (err) {
       console.warn(err);
     }
@@ -795,9 +824,47 @@ export default function App() {
     }
   };
 
+  const runCloudSync = async (reason: 'startup' | 'interval' | 'holdings_change' = 'interval') => {
+    if (!cloudSyncConfigured || !isAuthed || !savedUser?.email) {
+      setCloudSyncStatus('off');
+      return;
+    }
+
+    if (cloudSyncBusyRef.current) return;
+    cloudSyncBusyRef.current = true;
+    setCloudSyncStatus('syncing');
+
+    try {
+      const remote = await fetchRemotePortfolio(savedUser.email);
+      const localTs = Date.parse(localHoldingsEditedAt || new Date(0).toISOString());
+      const remoteTs = Date.parse(remote?.updated_at ?? new Date(0).toISOString());
+
+      if (remote && remoteTs > localTs + 1000) {
+        const remoteHoldings = (Array.isArray(remote.holdings) ? remote.holdings : []) as Holding[];
+        applyingRemoteHoldingsRef.current = true;
+        setHoldings(remoteHoldings);
+        await persistHoldings(remoteHoldings);
+        setLocalHoldingsEditedAt(remote.updated_at);
+        await AsyncStorage.setItem(STORAGE_HOLDINGS_EDITED_AT, remote.updated_at);
+      } else if (reason === 'startup' || reason === 'holdings_change' || reason === 'interval') {
+        const ts = localHoldingsEditedAt || new Date().toISOString();
+        await upsertRemotePortfolio(savedUser.email, holdings, ts);
+      }
+
+      setCloudSyncStatus('ok');
+      setLastCloudSync(new Date().toLocaleTimeString());
+    } catch (err) {
+      console.warn(err);
+      setCloudSyncStatus('error');
+    } finally {
+      cloudSyncBusyRef.current = false;
+    }
+  };
+
   useEffect(() => {
     refreshAllRef.current = refreshAll;
-  }, [refreshAll]);
+    runCloudSyncRef.current = runCloudSync;
+  }, [refreshAll, runCloudSync]);
 
   useEffect(() => {
     if (!isAuthed) return;
@@ -805,10 +872,32 @@ export default function App() {
     const interval = setInterval(() => {
       if (appStateRef.current !== 'active') return;
       void refreshAllRef.current('auto');
+      void runCloudSyncRef.current('interval');
     }, AUTO_REFRESH_MS);
 
     return () => clearInterval(interval);
   }, [isAuthed]);
+
+  useEffect(() => {
+    if (!cloudSyncConfigured || !isAuthed || !savedUser?.email) {
+      setCloudSyncStatus('off');
+      return;
+    }
+    void runCloudSync('startup');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloudSyncConfigured, isAuthed, savedUser?.email]);
+
+  useEffect(() => {
+    if (!authReady || !cloudSyncConfigured || !isAuthed || !savedUser?.email) return;
+
+    if (applyingRemoteHoldingsRef.current) {
+      applyingRemoteHoldingsRef.current = false;
+      return;
+    }
+
+    void runCloudSync('holdings_change');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holdings, authReady, cloudSyncConfigured, isAuthed, savedUser?.email]);
 
   const getActiveCoinForForm = (): CoinRef | null => selectedCoin ?? resolveCoin(symbolInput);
 
@@ -864,6 +953,7 @@ export default function App() {
     };
 
     setHoldings((prev) => [next, ...prev]);
+    void markLocalHoldingsEditedNow();
     setAmountInput('');
     setBuyPriceInput('');
     setBuyDateInput(todayYmd());
@@ -872,6 +962,7 @@ export default function App() {
 
   const removeHolding = (id: string) => {
     setHoldings((prev) => prev.filter((h) => h.id !== id));
+    void markLocalHoldingsEditedNow();
   };
 
   const mood = useMemo(() => expressionFromPnl(summary.pnlPct), [summary.pnlPct]);
@@ -991,6 +1082,10 @@ export default function App() {
           <View style={styles.detailsPanel}>
             <Text style={styles.detailsPanelText}>24h movers: {Object.keys(changes).length}</Text>
             <Text style={styles.detailsPanelText}>Last refresh: {lastRefresh}</Text>
+            <Text style={styles.detailsPanelText}>
+              Cloud sync: {cloudSyncConfigured ? cloudSyncStatus.toUpperCase() : 'OFF (not configured)'}
+            </Text>
+            <Text style={styles.detailsPanelText}>Last cloud sync: {lastCloudSync}</Text>
             <Text style={styles.detailsPanelText}>Pull down anywhere to refresh prices.</Text>
           </View>
         )}

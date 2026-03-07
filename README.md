@@ -13,6 +13,7 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - Interactive chart scrub (`vs now` delta + sentiment strip)
 - Automatic price refresh every 60 seconds (while app is active)
 - Local auth gate (register/login) + optional **Google social login**
+- Optional cross-device cloud sync (Supabase-backed)
 - Watchlist screen
 - Screenshot warning for green-balance flex moments
 - Price alerts placeholder screen (UI stub)
@@ -37,9 +38,11 @@ npm start
 ## Notes
 
 - Holdings + local user/session are persisted with AsyncStorage.
-- Auth is local-first (no app backend yet), with optional Google OAuth login client-side.
+- Auth is local-first with optional Google OAuth login client-side.
+- Optional cloud sync (Supabase) for cross-device holdings state.
 - First launch auto-bootstraps a local account/session (`autoboot@poorfolio.app`) so no manual signup blocker.
 - Google OAuth configuration steps: `GOOGLE_LOGIN_SETUP.md`.
+- Cloud sync setup steps: `CLOUD_SYNC_SETUP.md`.
 - Ads are placeholders only in v1 (ready spot for AdMob or another provider).
 
 ## App Store prep (already scaffolded)

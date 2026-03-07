@@ -40,6 +40,11 @@
         "androidClientId": "",
         "iosClientId": "",
         "webClientId": ""
+      },
+      "supabaseSync": {
+        "url": "",
+        "anonKey": "",
+        "table": "portfolio_states"
       }
     },
     "owner": "mikekenneru87o",
