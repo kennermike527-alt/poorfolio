@@ -11,6 +11,7 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - **Default top card growth graph** (portfolio history rebuilt from buy dates + historical coin prices)
 - **Pro dashboard polish** (clearer metric hierarchy, details panel, allocation bars)
 - Interactive chart scrub (`vs now` delta + sentiment strip)
+- Automatic price refresh every 60 seconds (while app is active)
 - Local auth gate (register/login) + optional **Google social login**
 - Watchlist screen
 - Screenshot warning for green-balance flex moments
