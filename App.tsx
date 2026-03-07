@@ -747,11 +747,11 @@ export default function App() {
     [chartWidth, rangedHistory.length]
   );
 
-  const renderWojakPack = (moodKey: 'giga' | 'coping' | 'doomer') => {
+  const renderSentimentStrip = (moodKey: 'giga' | 'coping' | 'doomer') => {
     const cards = [
-      { key: 'giga', emoji: '😎', label: 'Giga', hint: 'up only' },
-      { key: 'coping', emoji: '😬', label: 'Coping', hint: 'sideways' },
-      { key: 'doomer', emoji: '😭', label: 'Doomer', hint: 'drawdown' },
+      { key: 'giga', label: 'Bullish', hint: 'Momentum favorable' },
+      { key: 'coping', label: 'Neutral', hint: 'Range / mixed' },
+      { key: 'doomer', label: 'Bearish', hint: 'Drawdown risk' },
     ] as const;
 
     return (
@@ -760,7 +760,6 @@ export default function App() {
           const active = moodKey === c.key;
           return (
             <View key={c.key} style={[styles.wojakCard, active && styles.wojakCardActive]}>
-              <Text style={styles.wojakEmoji}>{c.emoji}</Text>
               <Text style={[styles.wojakLabel, active && styles.wojakLabelActive]}>{c.label}</Text>
               <Text style={styles.wojakHint}>{c.hint}</Text>
             </View>
@@ -787,7 +786,7 @@ export default function App() {
 
     return (
       <LinearGradient
-        colors={summary.pnl >= 0 ? ['#052e16', '#14532d', '#0f172a'] : ['#3f0d0d', '#7f1d1d', '#0f172a']}
+        colors={summary.pnl >= 0 ? ['#0b1220', '#10223d', '#0f172a'] : ['#1f1725', '#3f1d2e', '#0f172a']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.card, styles.heroGradient, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}
@@ -800,7 +799,7 @@ export default function App() {
             <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
               PnL: ${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
             </Text>
-            <Text style={styles.muted}>Positions: {holdings.length} · Coins tracked: {trackedCoins.length}</Text>
+            <Text style={styles.muted}>Positions: {holdings.length} | Coins tracked: {trackedCoins.length}</Text>
           </View>
         </View>
 
@@ -819,7 +818,7 @@ export default function App() {
           </View>
         </View>
 
-        {renderWojakPack(chartTouchIndex == null ? mood : graphMood)}
+        {renderSentimentStrip(chartTouchIndex == null ? mood : graphMood)}
 
         <View style={styles.rangeTabs}>
           {(['1D', '7D', '30D', 'ALL'] as ChartRange[]).map((r) => (
