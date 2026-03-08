@@ -193,7 +193,6 @@ export default function App() {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [manualRefreshStepDone, setManualRefreshStepDone] = useState(false);
-  const [showHeroDetails, setShowHeroDetails] = useState(false);
   const [refreshPulse, setRefreshPulse] = useState(false);
   const [celebrations, setCelebrations] = useState<CelebrationState>({ firstSyncConfettiDone: false });
   const [localHoldingsEditedAt, setLocalHoldingsEditedAt] = useState<string>(new Date(0).toISOString());
@@ -1026,37 +1025,6 @@ export default function App() {
     [chartWidth, rangedHistory.length]
   );
 
-  const renderWojakEmotion = (moodKey: WojakExpression) => {
-    const tone =
-      moodKey === 'giga' || moodKey === 'confident' || moodKey === 'happy'
-        ? 'Bullish'
-        : moodKey === 'neutral'
-          ? 'Neutral'
-          : 'Bearish';
-
-    const refPoint = activeChartPoint ?? rangedHistory[rangedHistory.length - 1] ?? null;
-
-    return (
-      <View style={styles.wojakPackWrap}>
-        <View style={styles.wojakCardActive}>
-          <View style={styles.wojakSvgWrap}>
-            <SvgXml xml={WOJAK_SVGS[moodKey]} width={96} height={96} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.wojakLabelActive}>{WOJAK_LABELS[moodKey]}</Text>
-            <Text style={styles.wojakHint}>Market mood: {tone}</Text>
-            {refPoint && (
-              <View style={styles.wojakMetaBlock}>
-                <Text style={styles.wojakMetaDate}>{refPoint.label}</Text>
-                <Text style={styles.wojakMetaValue}>${refPoint.value.toFixed(2)}</Text>
-              </View>
-            )}
-          </View>
-        </View>
-      </View>
-    );
-  };
-
   const renderGrowthCard = () => {
     const topAlloc = holdings
       .map((h) => {
@@ -1072,6 +1040,14 @@ export default function App() {
       .sort((a, b) => b.value - a.value)
       .slice(0, 4);
 
+    const activeMood = chartTouchIndex == null ? mood : graphMood;
+    const tone =
+      activeMood === 'giga' || activeMood === 'confident' || activeMood === 'happy'
+        ? 'Bullish'
+        : activeMood === 'neutral'
+          ? 'Neutral'
+          : 'Bearish';
+
     return (
       <LinearGradient
         colors={summary.pnl >= 0 ? ['#0b1220', '#10223d', '#0f172a'] : ['#1f1725', '#3f1d2e', '#0f172a']}
@@ -1079,6 +1055,10 @@ export default function App() {
         end={{ x: 1, y: 1 }}
         style={[styles.card, styles.heroGradient, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}
       >
+        <View pointerEvents="none" style={styles.heroWojakBg}>
+          <SvgXml xml={WOJAK_SVGS[activeMood]} width={148} height={148} />
+        </View>
+
         <View style={styles.summaryRow}>
           <View style={styles.summaryLeft}>
             <Text style={styles.dashboardLabel}>Portfolio value</Text>
@@ -1086,50 +1066,16 @@ export default function App() {
             <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
               PnL: {summary.pnl >= 0 ? '+' : ''}${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
             </Text>
-          </View>
-          <View style={[styles.pnlBadge, summary.pnl >= 0 ? styles.pnlBadgeUp : styles.pnlBadgeDown]}>
-            <Text style={styles.pnlBadgeLabel}>24h stance</Text>
-            <Text style={styles.pnlBadgeValue}>{summary.pnl >= 0 ? 'UP' : 'DOWN'}</Text>
-          </View>
-        </View>
-
-        <View style={styles.heroStatsRow}>
-          <View style={styles.heroStatCard}>
-            <Text style={styles.heroStatLabel}>Cost basis</Text>
-            <Text style={styles.heroStatValue}>${summary.costBasis.toFixed(2)}</Text>
-          </View>
-          <View style={styles.heroStatCard}>
-            <Text style={styles.heroStatLabel}>Positions</Text>
-            <Text style={styles.heroStatValue}>{holdings.length}</Text>
-          </View>
-          <View style={styles.heroStatCard}>
-            <Text style={styles.heroStatLabel}>Coins tracked</Text>
-            <Text style={styles.heroStatValue}>{trackedCoins.length}</Text>
-          </View>
-        </View>
-
-        <Pressable
-          style={({ pressed }) => [styles.detailsToggle, pressed && !reduceMotion && styles.pressShrink]}
-          onPress={() => setShowHeroDetails((v) => !v)}
-          accessibilityRole="button"
-          accessibilityLabel={showHeroDetails ? 'Hide portfolio details' : 'Show portfolio details'}
-        >
-          <Text style={styles.detailsToggleText}>{showHeroDetails ? 'Hide details' : 'Show details'}</Text>
-        </Pressable>
-
-        {showHeroDetails && (
-          <View style={styles.detailsPanel}>
-            <Text style={styles.detailsPanelText}>24h movers: {Object.keys(changes).length}</Text>
-            <Text style={styles.detailsPanelText}>Last refresh: {lastRefresh}</Text>
-            <Text style={styles.detailsPanelText}>
-              Cloud sync: {cloudSyncConfigured ? cloudSyncStatus.toUpperCase() : 'OFF (not configured)'}
+            <Text style={styles.heroInlineMeta}>
+              Cost basis ${summary.costBasis.toFixed(2)} | Positions {holdings.length} | Coins {trackedCoins.length}
             </Text>
-            <Text style={styles.detailsPanelText}>Last cloud sync: {lastCloudSync}</Text>
-            <Text style={styles.detailsPanelText}>Pull down anywhere to refresh prices.</Text>
           </View>
-        )}
-
-        {renderWojakEmotion(chartTouchIndex == null ? mood : graphMood)}
+          <View style={[styles.moodChip, summary.pnl >= 0 ? styles.moodChipUp : styles.moodChipDown]}>
+            <Text style={styles.moodChipTop}>Market mood</Text>
+            <Text style={styles.moodChipMain}>{tone}</Text>
+            <Text style={styles.moodChipSub}>{WOJAK_LABELS[activeMood]}</Text>
+          </View>
+        </View>
 
         <View style={styles.rangeTabs}>
           {(['1D', '7D', '30D', 'ALL'] as ChartRange[]).map((r) => (
@@ -1761,6 +1707,49 @@ const styles = StyleSheet.create({
   sectionTitle: { color: '#e2e8f0', fontSize: 19, fontWeight: '700', marginTop: 4 },
   dashboardLabel: { color: '#bfdbfe', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
   metricBig: { color: '#f8fafc', fontSize: 34, fontWeight: '800', marginTop: 2 },
+  heroWojakBg: {
+    position: 'absolute',
+    right: -16,
+    top: -12,
+    opacity: 0.18,
+  },
+  heroInlineMeta: {
+    color: '#9fb1d1',
+    fontSize: 12,
+    marginTop: 3,
+  },
+  moodChip: {
+    minWidth: 112,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    backgroundColor: 'rgba(15,23,42,0.7)',
+  },
+  moodChipUp: {
+    borderColor: '#22c55e',
+  },
+  moodChipDown: {
+    borderColor: '#ef4444',
+  },
+  moodChipTop: {
+    color: '#bfdbfe',
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  moodChipMain: {
+    color: '#f8fafc',
+    fontWeight: '800',
+    fontSize: 15,
+    marginTop: 1,
+  },
+  moodChipSub: {
+    color: '#94a3b8',
+    fontSize: 11,
+    marginTop: 1,
+  },
   pnlBadge: {
     minWidth: 78,
     borderRadius: 10,
