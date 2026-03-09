@@ -313,8 +313,8 @@ export default function App() {
 
   const chartTint = useMemo(() => {
     const intensity = Math.min(0.3, Math.abs(chartDeltaVsNow.pct) / 100);
-    if (chartDeltaVsNow.value >= 0) return `rgba(34, 197, 94, ${intensity})`;
-    return `rgba(239, 68, 68, ${intensity})`;
+    if (chartDeltaVsNow.value >= 0) return `rgba(57, 255, 136, ${intensity})`;
+    return `rgba(255, 77, 109, ${intensity})`;
   }, [chartDeltaVsNow.pct, chartDeltaVsNow.value]);
 
   const graphMood = useMemo(() => expressionFromPnl(chartDeltaVsNow.pct), [chartDeltaVsNow.pct]);
@@ -1050,7 +1050,7 @@ export default function App() {
 
     return (
       <LinearGradient
-        colors={summary.pnl >= 0 ? ['#0b1220', '#10223d', '#0f172a'] : ['#1f1725', '#3f1d2e', '#0f172a']}
+        colors={summary.pnl >= 0 ? ['#0a0616', '#1b0f33', '#120a24'] : ['#150916', '#3a0f2f', '#120a24']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.card, styles.heroGradient, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}
@@ -1061,7 +1061,7 @@ export default function App() {
 
         <View style={styles.summaryRow}>
           <View style={styles.summaryLeft}>
-            <Text style={styles.dashboardLabel}>Portfolio value</Text>
+            <Text style={styles.dashboardLabel}>Neon Portfolio</Text>
             <Text style={styles.metricBig}>${summary.currentValue.toFixed(2)}</Text>
             <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
               PnL: {summary.pnl >= 0 ? '+' : ''}${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
@@ -1091,7 +1091,7 @@ export default function App() {
 
         {historyLoading ? (
           <View style={styles.chartLoading}>
-            <ActivityIndicator color="#93c5fd" />
+            <ActivityIndicator color="#00e5ff" />
             <Text style={styles.muted}>Building growth chart…</Text>
           </View>
         ) : rangedHistory.length === 0 || !chartMeta ? (
@@ -1111,8 +1111,8 @@ export default function App() {
                 const alpha = Math.min(0.9, 0.25 + Math.abs(diffPctVsNow) / 25);
                 const barColor =
                   diffPctVsNow >= 0
-                    ? `rgba(34, 197, 94, ${alpha})`
-                    : `rgba(239, 68, 68, ${alpha})`;
+                    ? `rgba(57, 255, 136, ${alpha})`
+                    : `rgba(255, 77, 109, ${alpha})`;
 
                 return (
                   <View
@@ -1121,9 +1121,9 @@ export default function App() {
                       styles.chartBar,
                       {
                         height: h,
-                        backgroundColor: isSelected ? (diffPctVsNow >= 0 ? '#16a34a' : '#dc2626') : barColor,
+                        backgroundColor: isSelected ? (diffPctVsNow >= 0 ? '#39ff88' : '#ff4d6d') : barColor,
                         borderWidth: isSelected ? 1 : 0,
-                        borderColor: isSelected ? '#e2e8f0' : 'transparent',
+                        borderColor: isSelected ? '#eef0ff' : 'transparent',
                       },
                     ]}
                   />
@@ -1519,7 +1519,7 @@ export default function App() {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.bootWrap}>
-          <ActivityIndicator color="#93c5fd" />
+          <ActivityIndicator color="#00e5ff" />
           <Text style={styles.muted}>Booting Poorfolio...</Text>
         </View>
       </SafeAreaView>
@@ -1547,7 +1547,7 @@ export default function App() {
             accessibilityRole="button"
             accessibilityLabel="Log out"
             hitSlop={10}
-            android_ripple={{ color: '#1f2937' }}
+            android_ripple={{ color: '#1a1630' }}
           >
             <Text style={styles.logoutText}>Logout</Text>
           </Pressable>
@@ -1568,7 +1568,7 @@ export default function App() {
                 void runSelectionHaptic();
                 void refreshAll('manual');
               }}
-              tintColor="#93c5fd"
+              tintColor="#00e5ff"
             />
           }
         >
@@ -1620,7 +1620,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#0b1020' },
+  safe: { flex: 1, backgroundColor: '#05040a' },
   header: {
     paddingHorizontal: 16,
     paddingTop: 14,
@@ -1630,48 +1630,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 5,
   },
-  title: { color: '#fff', fontSize: 28, fontWeight: '800' },
-  headerUser: { color: '#64748b', fontSize: 12, marginTop: 2 },
-  subhead: { color: '#cbd5e1', paddingHorizontal: 16, marginBottom: 8, fontSize: 13 },
-  subheadPulse: { color: '#dbeafe' },
+  title: { color: '#ffffff', fontSize: 28, fontWeight: '800' },
+  headerUser: { color: '#8b84b8', fontSize: 12, marginTop: 2 },
+  subhead: { color: '#d1d4ff', paddingHorizontal: 16, marginBottom: 8, fontSize: 13 },
+  subheadPulse: { color: '#e8f3ff' },
   bootWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   authWrap: { padding: 16, gap: 10, paddingTop: 36, paddingBottom: 28 },
-  authTagline: { color: '#93c5fd', marginBottom: 8 },
+  authTagline: { color: '#00e5ff', marginBottom: 8 },
   authModeRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   authModeBtn: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     paddingVertical: 9,
     alignItems: 'center',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
   authModeBtnActive: {
-    borderColor: '#3b82f6',
-    backgroundColor: '#172554',
+    borderColor: '#00b8ff',
+    backgroundColor: '#2a1452',
   },
-  authModeText: { color: '#94a3b8', fontWeight: '700', fontSize: 12 },
-  authModeTextActive: { color: '#dbeafe' },
+  authModeText: { color: '#9aa4d2', fontWeight: '700', fontSize: 12 },
+  authModeTextActive: { color: '#e8f3ff' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   refresh: {
-    backgroundColor: '#1d4ed8',
+    backgroundColor: '#0088ff',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 12,
     minWidth: 84,
     alignItems: 'center',
   },
-  refreshText: { color: '#fff', fontWeight: '700' },
+  refreshText: { color: '#ffffff', fontWeight: '700' },
   logoutBtn: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 10,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
-  logoutText: { color: '#e2e8f0', fontWeight: '700' },
+  logoutText: { color: '#eef0ff', fontWeight: '700' },
   bottomBar: {
     flexDirection: 'row',
     paddingHorizontal: 10,
@@ -1679,34 +1679,34 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 6,
     borderTopWidth: 1,
-    borderTopColor: '#1f2937',
-    backgroundColor: '#0b1220',
+    borderTopColor: '#1a1630',
+    backgroundColor: '#05040a',
   },
   bottomTab: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 10,
     paddingVertical: 10,
     alignItems: 'center',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
   bottomTabActive: {
-    backgroundColor: '#172554',
-    borderColor: '#60a5fa',
+    backgroundColor: '#2a1452',
+    borderColor: '#00e5ff',
   },
   bottomTabText: {
-    color: '#94a3b8',
+    color: '#9aa4d2',
     fontWeight: '700',
     fontSize: 11,
   },
   bottomTabTextActive: {
-    color: '#e2e8f0',
+    color: '#eef0ff',
   },
   content: { padding: 16, gap: 10, paddingBottom: 88 },
-  sectionTitle: { color: '#e2e8f0', fontSize: 19, fontWeight: '700', marginTop: 4 },
-  dashboardLabel: { color: '#bfdbfe', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
-  metricBig: { color: '#f8fafc', fontSize: 34, fontWeight: '800', marginTop: 2 },
+  sectionTitle: { color: '#eef0ff', fontSize: 19, fontWeight: '700', marginTop: 4 },
+  dashboardLabel: { color: '#9fe8ff', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
+  metricBig: { color: '#fffffffff', fontSize: 34, fontWeight: '800', marginTop: 2 },
   heroWojakBg: {
     position: 'absolute',
     right: -16,
@@ -1714,7 +1714,7 @@ const styles = StyleSheet.create({
     opacity: 0.18,
   },
   heroInlineMeta: {
-    color: '#9fb1d1',
+    color: '#aeb7e8',
     fontSize: 12,
     marginTop: 3,
   },
@@ -1728,25 +1728,25 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15,23,42,0.7)',
   },
   moodChipUp: {
-    borderColor: '#22c55e',
+    borderColor: '#39ff88',
   },
   moodChipDown: {
-    borderColor: '#ef4444',
+    borderColor: '#ff4d6d',
   },
   moodChipTop: {
-    color: '#bfdbfe',
+    color: '#9fe8ff',
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   moodChipMain: {
-    color: '#f8fafc',
+    color: '#fffffffff',
     fontWeight: '800',
     fontSize: 15,
     marginTop: 1,
   },
   moodChipSub: {
-    color: '#94a3b8',
+    color: '#9aa4d2',
     fontSize: 11,
     marginTop: 1,
   },
@@ -1759,21 +1759,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pnlBadgeUp: {
-    borderColor: '#16a34a',
+    borderColor: '#39ff88',
     backgroundColor: 'rgba(22,163,74,0.16)',
   },
   pnlBadgeDown: {
-    borderColor: '#dc2626',
+    borderColor: '#ff4d6d',
     backgroundColor: 'rgba(220,38,38,0.14)',
   },
   pnlBadgeLabel: {
-    color: '#cbd5e1',
+    color: '#d1d4ff',
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   pnlBadgeValue: {
-    color: '#f8fafc',
+    color: '#fffffffff',
     fontSize: 13,
     fontWeight: '800',
     marginTop: 2,
@@ -1782,62 +1782,62 @@ const styles = StyleSheet.create({
   heroStatCard: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 8,
     backgroundColor: 'rgba(15,23,42,0.62)',
   },
-  heroStatLabel: { color: '#93c5fd', fontSize: 11, fontWeight: '700' },
-  heroStatValue: { color: '#f8fafc', fontSize: 13, fontWeight: '800', marginTop: 2 },
+  heroStatLabel: { color: '#00e5ff', fontSize: 11, fontWeight: '700' },
+  heroStatValue: { color: '#fffffffff', fontSize: 13, fontWeight: '800', marginTop: 2 },
   detailsToggle: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     alignSelf: 'flex-start',
     paddingVertical: 6,
     paddingHorizontal: 10,
     marginTop: 8,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
   detailsToggleText: {
-    color: '#cbd5e1',
+    color: '#d1d4ff',
     fontWeight: '700',
     fontSize: 12,
   },
   detailsPanel: {
     marginTop: 8,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 10,
     backgroundColor: 'rgba(15,23,42,0.62)',
     padding: 9,
     gap: 2,
   },
   detailsPanelText: {
-    color: '#dbeafe',
+    color: '#e8f3ff',
     fontSize: 12,
   },
   card: {
-    backgroundColor: '#111827',
-    borderColor: '#1f2937',
+    backgroundColor: '#120f1f',
+    borderColor: '#1a1630',
     borderWidth: 1,
     borderRadius: 14,
     padding: 12,
     gap: 6,
   },
   heroGradient: {
-    shadowColor: '#0ea5e9',
+    shadowColor: '#00e5ff',
     shadowOpacity: 0.18,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
     elevation: 5,
   },
   cardUp: {
-    borderColor: '#14532d',
+    borderColor: '#1f6b4a',
   },
   cardDown: {
-    borderColor: '#7f1d1d',
+    borderColor: '#7a1733',
   },
   summaryRow: {
     flexDirection: 'row',
@@ -1850,91 +1850,91 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   input: {
-    backgroundColor: '#0f172a',
-    color: '#e2e8f0',
-    borderColor: '#334155',
+    backgroundColor: '#0c0a17',
+    color: '#eef0ff',
+    borderColor: '#3a2a66',
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 10,
   },
   button: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#00b8ff',
     borderRadius: 10,
     paddingVertical: 11,
     alignItems: 'center',
     marginTop: 4,
-    shadowColor: '#2563eb',
+    shadowColor: '#00b8ff',
     shadowOpacity: 0.28,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
   buttonDisabled: {
-    backgroundColor: '#334155',
+    backgroundColor: '#3a2a66',
     shadowOpacity: 0,
     elevation: 0,
   },
-  buttonText: { color: '#fff', fontWeight: '700' },
+  buttonText: { color: '#ffffff', fontWeight: '700' },
   googleButton: {
     borderWidth: 1,
-    borderColor: '#1d4ed8',
+    borderColor: '#0088ff',
     borderRadius: 10,
     paddingVertical: 11,
     alignItems: 'center',
     marginTop: 6,
-    backgroundColor: '#0b1736',
+    backgroundColor: '#111028',
   },
   googleButtonDisabled: {
-    borderColor: '#334155',
-    backgroundColor: '#0f172a',
+    borderColor: '#3a2a66',
+    backgroundColor: '#0c0a17',
   },
   googleButtonText: {
-    color: '#dbeafe',
+    color: '#e8f3ff',
     fontWeight: '700',
   },
   ghostButton: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     paddingVertical: 10,
     alignItems: 'center',
     marginTop: 2,
   },
-  ghostButtonText: { color: '#cbd5e1', fontWeight: '700' },
-  metric: { color: '#e2e8f0' },
-  muted: { color: '#b9c6db' },
-  green: { color: '#22c55e', fontWeight: '700' },
-  red: { color: '#ef4444', fontWeight: '700' },
+  ghostButtonText: { color: '#d1d4ff', fontWeight: '700' },
+  metric: { color: '#eef0ff' },
+  muted: { color: '#b4b8e8' },
+  green: { color: '#39ff88', fontWeight: '700' },
+  red: { color: '#ff4d6d', fontWeight: '700' },
   holdingCard: {
-    backgroundColor: '#111827',
-    borderColor: '#1f2937',
+    backgroundColor: '#120f1f',
+    borderColor: '#1a1630',
     borderWidth: 1,
     borderRadius: 10,
     padding: 12,
     flexDirection: 'row',
     gap: 12,
   },
-  holdingTitle: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  holdingTitle: { color: '#ffffff', fontSize: 16, fontWeight: '700' },
   deleteButton: {
     alignSelf: 'flex-start',
-    backgroundColor: '#3f1d2e',
+    backgroundColor: '#3b1030',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 10,
   },
-  deleteText: { color: '#fda4af', fontWeight: '700' },
+  deleteText: { color: '#ff9ad8', fontWeight: '700' },
   adBanner: {
     marginTop: 8,
     borderWidth: 1,
-    borderColor: '#475569',
+    borderColor: '#4a3b7a',
     borderStyle: 'dashed',
     borderRadius: 10,
     paddingVertical: 14,
     alignItems: 'center',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
-  adText: { color: '#93c5fd', fontWeight: '700' },
+  adText: { color: '#00e5ff', fontWeight: '700' },
   suggestionWrap: {
     gap: 6,
     marginVertical: 4,
@@ -1942,22 +1942,22 @@ const styles = StyleSheet.create({
   },
   suggestionChip: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 10,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
   suggestionChipActive: {
-    borderColor: '#3b82f6',
-    backgroundColor: '#172554',
+    borderColor: '#00b8ff',
+    backgroundColor: '#2a1452',
   },
   suggestionText: {
-    color: '#e2e8f0',
+    color: '#eef0ff',
     fontWeight: '700',
   },
   suggestionMeta: {
-    color: '#94a3b8',
+    color: '#9aa4d2',
     marginTop: 1,
     fontSize: 12,
   },
@@ -1970,28 +1970,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   suggestionCount: {
-    color: '#8ea1c1',
+    color: '#9fa6da',
     fontSize: 11,
     flex: 1,
   },
   suggestionMoreBtn: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     paddingVertical: 6,
     paddingHorizontal: 10,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
   suggestionMoreText: {
-    color: '#cbd5e1',
+    color: '#d1d4ff',
     fontWeight: '700',
     fontSize: 12,
   },
   activeCoinCard: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 10,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
     padding: 10,
     marginTop: 2,
     marginBottom: 2,
@@ -2000,22 +2000,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   activeCoinTitle: {
-    color: '#f8fafc',
+    color: '#fffffffff',
     fontWeight: '800',
     fontSize: 14,
   },
   activeCoinSub: {
-    color: '#94a3b8',
+    color: '#9aa4d2',
     fontSize: 12,
     marginTop: 1,
   },
   activeCoinId: {
-    color: '#7f8ea8',
+    color: '#8e87c2',
     fontSize: 11,
     marginTop: 2,
   },
   activeCoinWarn: {
-    color: '#f59e0b',
+    color: '#ffb300',
     fontSize: 11,
     marginTop: 2,
     fontWeight: '700',
@@ -2024,7 +2024,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   activeCoinPrice: {
-    color: '#f8fafc',
+    color: '#fffffffff',
     fontWeight: '800',
   },
   activeCoinChange: {
@@ -2036,7 +2036,7 @@ const styles = StyleSheet.create({
   },
   wojakCardActive: {
     borderWidth: 1,
-    borderColor: '#60a5fa',
+    borderColor: '#00e5ff',
     backgroundColor: 'rgba(23,37,84,0.9)',
     borderRadius: 12,
     paddingVertical: 10,
@@ -2051,23 +2051,23 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#334155',
-    backgroundColor: '#0b0f1a',
+    borderColor: '#3a2a66',
+    backgroundColor: '#080713',
   },
   wojakLabelActive: {
-    color: '#dbeafe',
+    color: '#e8f3ff',
     fontWeight: '800',
     fontSize: 17,
   },
   wojakHint: {
-    color: '#9fb1d1',
+    color: '#aeb7e8',
     fontSize: 12,
     marginTop: 2,
   },
   wojakMetaBlock: {
     marginTop: 8,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     paddingVertical: 6,
     paddingHorizontal: 8,
@@ -2075,12 +2075,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   wojakMetaDate: {
-    color: '#93c5fd',
+    color: '#00e5ff',
     fontSize: 11,
     fontWeight: '700',
   },
   wojakMetaValue: {
-    color: '#f8fafc',
+    color: '#fffffffff',
     fontSize: 13,
     fontWeight: '800',
     marginTop: 1,
@@ -2095,7 +2095,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   allocLabel: {
-    color: '#e2e8f0',
+    color: '#eef0ff',
     width: 46,
     fontWeight: '700',
   },
@@ -2103,15 +2103,15 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 8,
     borderRadius: 999,
-    backgroundColor: '#1f2937',
+    backgroundColor: '#1a1630',
     overflow: 'hidden',
   },
   allocBarFill: {
     height: '100%',
-    backgroundColor: '#3b82f6',
+    backgroundColor: '#00b8ff',
   },
   allocPct: {
-    color: '#93c5fd',
+    color: '#00e5ff',
     width: 46,
     textAlign: 'right',
     fontWeight: '700',
@@ -2123,7 +2123,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 2,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
     borderRadius: 8,
     padding: 8,
   },
@@ -2142,7 +2142,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   chartDeltaLabel: {
-    color: '#cbd5e1',
+    color: '#d1d4ff',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -2164,23 +2164,23 @@ const styles = StyleSheet.create({
   },
   rangeTab: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#3a2a66',
     borderRadius: 8,
     paddingVertical: 6,
     paddingHorizontal: 10,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#0c0a17',
   },
   rangeTabActive: {
-    borderColor: '#60a5fa',
-    backgroundColor: '#172554',
+    borderColor: '#00e5ff',
+    backgroundColor: '#2a1452',
   },
   rangeTabText: {
-    color: '#94a3b8',
+    color: '#9aa4d2',
     fontSize: 11,
     fontWeight: '800',
   },
   rangeTabTextActive: {
-    color: '#e2e8f0',
+    color: '#eef0ff',
   },
   holdingTopRow: {
     flexDirection: 'row',
@@ -2200,7 +2200,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   holdingSubTitle: {
-    color: '#94a3b8',
+    color: '#9aa4d2',
     fontSize: 12,
     marginTop: 1,
   },
@@ -2209,7 +2209,7 @@ const styles = StyleSheet.create({
     minWidth: 104,
   },
   holdingValue: {
-    color: '#f8fafc',
+    color: '#fffffffff',
     fontSize: 18,
     fontWeight: '800',
   },
@@ -2218,8 +2218,8 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   watchCard: {
-    backgroundColor: '#111827',
-    borderColor: '#1f2937',
+    backgroundColor: '#120f1f',
+    borderColor: '#1a1630',
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
@@ -2231,7 +2231,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   watchPrice: {
-    color: '#f8fafc',
+    color: '#fffffffff',
     fontSize: 16,
     fontWeight: '800',
   },
@@ -2243,7 +2243,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.97 }],
   },
   questCard: {
-    backgroundColor: '#111827',
+    backgroundColor: '#120f1f',
     borderColor: '#374151',
     borderWidth: 1,
     borderRadius: 12,
@@ -2252,16 +2252,16 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   questTitle: {
-    color: '#dbeafe',
+    color: '#e8f3ff',
     fontWeight: '800',
     marginBottom: 2,
   },
   questItem: {
-    color: '#cbd5e1',
+    color: '#d1d4ff',
     fontSize: 13,
   },
   questHint: {
-    color: '#64748b',
+    color: '#8b84b8',
     marginTop: 2,
     fontSize: 12,
   },
@@ -2270,8 +2270,8 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   skeletonCard: {
-    backgroundColor: '#111827',
-    borderColor: '#1f2937',
+    backgroundColor: '#120f1f',
+    borderColor: '#1a1630',
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
