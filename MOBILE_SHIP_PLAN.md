@@ -9,6 +9,7 @@
 
 ## Phase 2 — Product Completion
 - [x] Blockfolio-style reference research + UI direction captured (`BLOCKFOLIO_REFERENCE_RESEARCH.md`)
+- [x] Structured design pack added (`design/01_user_loop.md` ... `design/06_screen_contracts.md`)
 - [x] Motion system baseline defined (`MOTION_SYSTEM.md`)
 - [x] Motion experiment framework defined (`MOTION_EXPERIMENT_PLAN.md`)
 - [ ] Motion Sprint v1 implementation (press feedback, tab transitions, pull-to-refresh success cue, skeleton loading)
