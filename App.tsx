@@ -98,6 +98,22 @@ type AlertEvent = {
   triggeredAt: string;
 };
 
+type AnalyticsEvent = {
+  id: string;
+  name: string;
+  ts: string;
+  meta?: Record<string, string | number | boolean | null>;
+};
+
+type CrashReport = {
+  id: string;
+  ts: string;
+  message: string;
+  stack?: string;
+  isFatal?: boolean;
+  context?: string;
+};
+
 const STORAGE_USER = 'poorfolio:user';
 const STORAGE_SESSION = 'poorfolio:session';
 const STORAGE_HOLDINGS = 'poorfolio:holdings';
@@ -105,6 +121,8 @@ const STORAGE_HOLDINGS_EDITED_AT = 'poorfolio:holdings_edited_at';
 const STORAGE_CELEBRATIONS = 'poorfolio:celebrations';
 const STORAGE_ALERT_RULES = 'poorfolio:alert_rules';
 const STORAGE_ALERT_EVENTS = 'poorfolio:alert_events';
+const STORAGE_ANALYTICS_EVENTS = 'poorfolio:analytics_events';
+const STORAGE_CRASH_REPORTS = 'poorfolio:crash_reports';
 
 const AUTO_REFRESH_MS = 60_000;
 
@@ -247,6 +265,11 @@ export default function App() {
   const [localHoldingsEditedAt, setLocalHoldingsEditedAt] = useState<string>(new Date(0).toISOString());
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'off' | 'syncing' | 'ok' | 'error'>('off');
   const [lastCloudSync, setLastCloudSync] = useState<string>('never');
+  const [priceFeedStatus, setPriceFeedStatus] = useState<'idle' | 'ok' | 'error'>('idle');
+  const [historyFeedStatus, setHistoryFeedStatus] = useState<'idle' | 'ok' | 'error'>('idle');
+  const [lastRefreshAtMs, setLastRefreshAtMs] = useState<number | null>(null);
+  const [analyticsEvents, setAnalyticsEvents] = useState<AnalyticsEvent[]>([]);
+  const [crashReports, setCrashReports] = useState<CrashReport[]>([]);
 
   const contentOpacity = useRef(new Animated.Value(1)).current;
   const appStateRef = useRef(AppState.currentState);
@@ -331,6 +354,27 @@ export default function App() {
     const today = todayYmd();
     return alertEvents.filter((event) => event.triggeredAt.slice(0, 10) === today).length;
   }, [alertEvents]);
+
+  const refreshAgeMinutes = useMemo(() => {
+    if (!lastRefreshAtMs) return null;
+    return Math.floor((Date.now() - lastRefreshAtMs) / 60000);
+  }, [lastRefreshAtMs, lastRefresh]);
+
+  const healthBanner = useMemo(() => {
+    if (priceFeedStatus === 'error') {
+      return 'Live prices are delayed. Showing last known values.';
+    }
+    if (historyFeedStatus === 'error') {
+      return 'History feed degraded. Chart is using fallback mode.';
+    }
+    if (cloudSyncStatus === 'error') {
+      return 'Cloud sync failed. Local data is still safe on this device.';
+    }
+    if (refreshAgeMinutes != null && refreshAgeMinutes >= 3) {
+      return `Data is ${refreshAgeMinutes}m old. Pull to refresh.`;
+    }
+    return null;
+  }, [priceFeedStatus, historyFeedStatus, cloudSyncStatus, refreshAgeMinutes]);
 
   const assetDetail = useMemo(() => {
     if (!assetDetailCoinId) return null;
@@ -423,7 +467,17 @@ export default function App() {
 
   const bootstrapSession = async () => {
     try {
-      const [userRaw, sessionRaw, holdingsRaw, celebrationsRaw, holdingsEditedRaw, alertRulesRaw, alertEventsRaw] = await Promise.all([
+      const [
+        userRaw,
+        sessionRaw,
+        holdingsRaw,
+        celebrationsRaw,
+        holdingsEditedRaw,
+        alertRulesRaw,
+        alertEventsRaw,
+        analyticsEventsRaw,
+        crashReportsRaw,
+      ] = await Promise.all([
         AsyncStorage.getItem(STORAGE_USER),
         AsyncStorage.getItem(STORAGE_SESSION),
         AsyncStorage.getItem(STORAGE_HOLDINGS),
@@ -431,6 +485,8 @@ export default function App() {
         AsyncStorage.getItem(STORAGE_HOLDINGS_EDITED_AT),
         AsyncStorage.getItem(STORAGE_ALERT_RULES),
         AsyncStorage.getItem(STORAGE_ALERT_EVENTS),
+        AsyncStorage.getItem(STORAGE_ANALYTICS_EVENTS),
+        AsyncStorage.getItem(STORAGE_CRASH_REPORTS),
       ]);
 
       if (userRaw) {
@@ -454,6 +510,7 @@ export default function App() {
         setPasswordInput(autoUser.password);
         setConfirmInput(autoUser.password);
         setIsAuthed(true);
+        trackEvent('autoboot_login');
       }
 
       if (holdingsRaw) {
@@ -487,6 +544,20 @@ export default function App() {
         const parsed = JSON.parse(alertEventsRaw) as AlertEvent[];
         if (Array.isArray(parsed)) {
           setAlertEvents(parsed);
+        }
+      }
+
+      if (analyticsEventsRaw) {
+        const parsed = JSON.parse(analyticsEventsRaw) as AnalyticsEvent[];
+        if (Array.isArray(parsed)) {
+          setAnalyticsEvents(parsed);
+        }
+      }
+
+      if (crashReportsRaw) {
+        const parsed = JSON.parse(crashReportsRaw) as CrashReport[];
+        if (Array.isArray(parsed)) {
+          setCrashReports(parsed);
         }
       }
 
@@ -533,6 +604,22 @@ export default function App() {
     }
   };
 
+  const persistAnalyticsEvents = async (next: AnalyticsEvent[]) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_ANALYTICS_EVENTS, JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
+  const persistCrashReports = async (next: CrashReport[]) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_CRASH_REPORTS, JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
   const markLocalHoldingsEditedNow = async () => {
     const nowIso = new Date().toISOString();
     setLocalHoldingsEditedAt(nowIso);
@@ -541,6 +628,36 @@ export default function App() {
     } catch (err) {
       console.warn(err);
     }
+  };
+
+  const trackEvent = (name: string, meta?: Record<string, string | number | boolean | null>) => {
+    const event: AnalyticsEvent = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      ts: new Date().toISOString(),
+      meta,
+    };
+
+    setAnalyticsEvents((prev) => [event, ...prev].slice(0, 250));
+  };
+
+  const reportCrash = (error: unknown, context?: string, isFatal?: boolean) => {
+    const errObj = error instanceof Error ? error : new Error(typeof error === 'string' ? error : 'Unknown error');
+    const report: CrashReport = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ts: new Date().toISOString(),
+      message: errObj.message,
+      stack: errObj.stack,
+      context,
+      isFatal,
+    };
+
+    setCrashReports((prev) => [report, ...prev].slice(0, 120));
+  };
+
+  const clearDiagnostics = () => {
+    setAnalyticsEvents([]);
+    setCrashReports([]);
   };
 
   const quickCreateDemoAccount = async () => {
@@ -559,6 +676,7 @@ export default function App() {
       setPasswordInput(password);
       setConfirmInput(password);
       setIsAuthed(true);
+      trackEvent('demo_account_created');
       setAuthMode('login');
       Alert.alert('Demo account created', `Email: ${email}\nPassword: ${password}`);
     } catch (err) {
@@ -594,6 +712,7 @@ export default function App() {
         ]);
         setSavedUser(nextUser);
         setIsAuthed(true);
+        trackEvent('register_success', { emailDomain: email.split('@')[1] ?? 'unknown' });
       } catch (err) {
         console.warn(err);
         Alert.alert('Register failed', 'Could not save account locally.');
@@ -615,6 +734,7 @@ export default function App() {
     try {
       await AsyncStorage.setItem(STORAGE_SESSION, '1');
       setIsAuthed(true);
+      trackEvent('login_success', { mode: 'password' });
     } catch (err) {
       console.warn(err);
       Alert.alert('Login failed', 'Could not persist session.');
@@ -654,6 +774,7 @@ export default function App() {
       setConfirmInput('');
       setAuthMode('login');
       setIsAuthed(true);
+      trackEvent('login_success', { mode: 'google' });
     } catch (err) {
       console.warn(err);
       Alert.alert('Google sign-in failed', 'Could not complete Google login. Check OAuth client IDs in app config.');
@@ -692,6 +813,7 @@ export default function App() {
     } catch (err) {
       console.warn(err);
     }
+    trackEvent('logout');
     setManualRefreshStepDone(false);
     setShowConfetti(false);
     setIsAuthed(false);
@@ -706,6 +828,32 @@ export default function App() {
 
     return () => {
       sub?.remove?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const g = global as unknown as {
+      ErrorUtils?: {
+        getGlobalHandler?: () => ((error: Error, isFatal?: boolean) => void) | undefined;
+        setGlobalHandler?: (handler: (error: Error, isFatal?: boolean) => void) => void;
+      };
+    };
+
+    const errorUtils = g.ErrorUtils;
+    if (!errorUtils?.getGlobalHandler || !errorUtils?.setGlobalHandler) return;
+
+    const previous = errorUtils.getGlobalHandler();
+
+    errorUtils.setGlobalHandler((error: Error, isFatal?: boolean) => {
+      reportCrash(error, 'global_handler', isFatal);
+      previous?.(error, isFatal);
+    });
+
+    return () => {
+      if (previous) {
+        errorUtils.setGlobalHandler?.(previous);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -727,6 +875,18 @@ export default function App() {
     void persistAlertEvents(alertEvents);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alertEvents, authReady]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void persistAnalyticsEvents(analyticsEvents);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analyticsEvents, authReady]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void persistCrashReports(crashReports);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crashReports, authReady]);
 
   useEffect(() => {
     if (!assetDetailCoinId) return;
@@ -909,6 +1069,7 @@ export default function App() {
 
     if (triggered.length > 0) {
       setAlertEvents((prev) => [...triggered, ...prev].slice(0, 120));
+      trackEvent('alert_rule_triggered', { count: triggered.length, symbol: triggered[0]?.symbol ?? 'unknown' });
       const first = triggered[0];
       Alert.alert(
         `Alert hit: ${first.symbol}`,
@@ -943,24 +1104,30 @@ export default function App() {
     };
 
     setAlertRules((prev) => [nextRule, ...prev]);
+    trackEvent('alert_rule_created', { symbol: coin.symbol, condition: alertCondition, target, repeat: alertRepeat });
     setAlertTargetInput('');
     Alert.alert('Alert created', `${coin.symbol} · ${alertConditionLabel(alertCondition)} ${target.toFixed(4)}`);
   };
 
   const toggleAlertRule = (id: string) => {
     setAlertRules((prev) => prev.map((rule) => (rule.id === id ? { ...rule, enabled: !rule.enabled } : rule)));
+    trackEvent('alert_rule_toggled', { ruleId: id });
   };
 
   const removeAlertRule = (id: string) => {
     setAlertRules((prev) => prev.filter((rule) => rule.id !== id));
+    trackEvent('alert_rule_removed', { ruleId: id });
   };
 
   const clearAlertEvents = () => {
     setAlertEvents([]);
+    trackEvent('alert_events_cleared');
   };
 
   const refreshPrices = async () => {
     setLoading(true);
+    trackEvent('refresh_prices_start', { trackedCoins: trackedCoins.length });
+
     try {
       const ids = trackedCoins.map((c) => c.id).join(',');
       const url = `https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`;
@@ -978,9 +1145,15 @@ export default function App() {
       setPrices(nextPrices);
       setChanges(nextChanges);
       evaluateAlertRules(nextPrices, nextChanges);
+      setPriceFeedStatus('ok');
       setLastRefresh(new Date().toLocaleTimeString());
+      setLastRefreshAtMs(Date.now());
+      trackEvent('refresh_prices_success', { trackedCoins: trackedCoins.length });
     } catch (err) {
       console.warn(err);
+      setPriceFeedStatus('error');
+      reportCrash(err, 'refresh_prices');
+      trackEvent('refresh_prices_failed', { trackedCoins: trackedCoins.length });
       Alert.alert('Price fetch failed', 'Using last known values (or zero if none).');
     } finally {
       setLoading(false);
@@ -990,10 +1163,13 @@ export default function App() {
   const refreshHistory = async () => {
     if (holdings.length === 0) {
       setHistory([]);
+      setHistoryFeedStatus('idle');
       return;
     }
 
     setHistoryLoading(true);
+    trackEvent('refresh_history_start', { holdings: holdings.length });
+
     try {
       let minDate = parseYmd(holdings[0].buyDate) ?? new Date();
       for (const h of holdings) {
@@ -1058,8 +1234,13 @@ export default function App() {
       });
 
       setHistory(points);
+      setHistoryFeedStatus('ok');
+      trackEvent('refresh_history_success', { points: points.length });
     } catch (err) {
       console.warn(err);
+      setHistoryFeedStatus('error');
+      reportCrash(err, 'refresh_history');
+      trackEvent('refresh_history_failed', { holdings: holdings.length });
       Alert.alert('History fetch issue', 'Using simplified chart fallback.');
       // fallback chart
       const valueNow = summary.currentValue;
@@ -1086,6 +1267,7 @@ export default function App() {
     if (next === screen) return;
 
     void runSelectionHaptic();
+    trackEvent('screen_switch', { from: screen, to: next });
 
     if (reduceMotion) {
       setScreen(next);
@@ -1122,6 +1304,7 @@ export default function App() {
     if (cloudSyncBusyRef.current) return;
     cloudSyncBusyRef.current = true;
     setCloudSyncStatus('syncing');
+    trackEvent('cloud_sync_start', { reason });
 
     try {
       const remote = await fetchRemotePortfolio(savedUser.email);
@@ -1142,9 +1325,12 @@ export default function App() {
 
       setCloudSyncStatus('ok');
       setLastCloudSync(new Date().toLocaleTimeString());
+      trackEvent('cloud_sync_success', { reason });
     } catch (err) {
       console.warn(err);
       setCloudSyncStatus('error');
+      reportCrash(err, 'cloud_sync');
+      trackEvent('cloud_sync_failed', { reason });
     } finally {
       cloudSyncBusyRef.current = false;
     }
@@ -1242,6 +1428,7 @@ export default function App() {
     };
 
     setHoldings((prev) => [next, ...prev]);
+    trackEvent('holding_added', { coinId: coin.id, symbol: coin.symbol, amount });
     void markLocalHoldingsEditedNow();
     setAmountInput('');
     setBuyPriceInput('');
@@ -1250,13 +1437,16 @@ export default function App() {
   };
 
   const removeHolding = (id: string) => {
+    const target = holdings.find((h) => h.id === id);
     setHoldings((prev) => prev.filter((h) => h.id !== id));
+    trackEvent('holding_removed', { holdingId: id, symbol: target?.symbol ?? 'unknown' });
     void markLocalHoldingsEditedNow();
   };
 
   const openAssetDetail = (coinId: string) => {
     setAssetDetailCoinId(coinId);
     setEditingHoldingId(null);
+    trackEvent('asset_detail_opened', { coinId });
   };
 
   const closeAssetDetail = () => {
@@ -1304,6 +1494,7 @@ export default function App() {
       )
     );
 
+    trackEvent('holding_edited', { holdingId: editingHoldingId, amount, buyPrice });
     void markLocalHoldingsEditedNow();
     setEditingHoldingId(null);
   };
@@ -1623,10 +1814,64 @@ export default function App() {
     <>
       {renderGrowthCard()}
 
+      <Text style={styles.sectionTitle}>System status</Text>
+      <View style={styles.card}>
+        <View style={styles.statusRowCompact}>
+          <Text style={styles.muted}>Price feed</Text>
+          <Text style={[styles.statusBadgeText, priceFeedStatus === 'error' ? styles.red : styles.green]}>
+            {priceFeedStatus === 'error' ? 'degraded' : priceFeedStatus === 'ok' ? 'live' : 'idle'}
+          </Text>
+        </View>
+        <View style={styles.statusRowCompact}>
+          <Text style={styles.muted}>History feed</Text>
+          <Text style={[styles.statusBadgeText, historyFeedStatus === 'error' ? styles.red : styles.green]}>
+            {historyFeedStatus === 'error' ? 'degraded' : historyFeedStatus === 'ok' ? 'live' : 'idle'}
+          </Text>
+        </View>
+        <View style={styles.statusRowCompact}>
+          <Text style={styles.muted}>Cloud sync</Text>
+          <Text style={[styles.statusBadgeText, cloudSyncStatus === 'error' ? styles.red : styles.green]}>
+            {cloudSyncStatus}
+          </Text>
+        </View>
+        <View style={styles.statusRowCompact}>
+          <Text style={styles.muted}>Last cloud sync</Text>
+          <Text style={styles.muted}>{lastCloudSync}</Text>
+        </View>
+        <View style={styles.statusRowCompact}>
+          <Text style={styles.muted}>Analytics events</Text>
+          <Text style={styles.muted}>{analyticsEvents.length}</Text>
+        </View>
+        <View style={styles.statusRowCompact}>
+          <Text style={styles.muted}>Crash reports</Text>
+          <Text style={[styles.statusBadgeText, crashReports.length > 0 ? styles.red : styles.green]}>{crashReports.length}</Text>
+        </View>
+
+        {(analyticsEvents.length > 0 || crashReports.length > 0) && (
+          <Pressable style={styles.ghostButton} onPress={clearDiagnostics}>
+            <Text style={styles.ghostButtonText}>Clear diagnostics logs</Text>
+          </Pressable>
+        )}
+      </View>
+
       <Text style={styles.sectionTitle}>Holdings</Text>
-      {holdings.length === 0 ? (
+      {loading && holdings.length === 0 ? (
+        <>
+          <View style={styles.skeletonCard}>
+            <View style={styles.skeletonLineWide} />
+            <View style={styles.skeletonLineShort} />
+          </View>
+          <View style={styles.skeletonCard}>
+            <View style={styles.skeletonLineWide} />
+            <View style={styles.skeletonLineShort} />
+          </View>
+        </>
+      ) : holdings.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.muted}>No holdings yet. Use the Add tab to create your first position.</Text>
+          <Pressable style={styles.button} onPress={() => switchScreen('add')}>
+            <Text style={styles.buttonText}>Go to Add Position</Text>
+          </Pressable>
         </View>
       ) : (
         holdings.map((h) => {
@@ -1685,6 +1930,15 @@ export default function App() {
     <>
       <Text style={styles.sectionTitle}>Watchlist (not in portfolio)</Text>
       <Text style={styles.muted}>Separated from holdings for faster scanning.</Text>
+
+      {priceFeedStatus === 'error' && (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Price feed issue detected. Pull to refresh or try again in a minute.</Text>
+          <Pressable style={styles.button} onPress={() => void refreshAll('manual')}>
+            <Text style={styles.buttonText}>Retry now</Text>
+          </Pressable>
+        </View>
+      )}
 
       {loading ? (
         <>
@@ -2146,6 +2400,12 @@ export default function App() {
         Last refresh: {lastRefresh} | Alerts active: {activeAlertCount} | Auto refresh every 60s
       </Text>
 
+      {!!healthBanner && (
+        <View style={styles.warningStrip}>
+          <Text style={styles.warningStripText}>{healthBanner}</Text>
+        </View>
+      )}
+
       <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
         <ScrollView
           contentContainerStyle={styles.content}
@@ -2224,6 +2484,21 @@ const styles = StyleSheet.create({
   headerUser: { color: '#64748B', fontSize: 12, marginTop: 2 },
   subhead: { color: '#E2E8F0', paddingHorizontal: 16, marginBottom: 8, fontSize: 13 },
   subheadPulse: { color: '#DBEAFE' },
+  warningStrip: {
+    borderWidth: 1,
+    borderColor: '#854D0E',
+    backgroundColor: '#2A1C0B',
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  warningStripText: {
+    color: '#FDE68A',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   bootWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   authWrap: { padding: 16, gap: 10, paddingTop: 36, paddingBottom: 28 },
   authTagline: { color: '#93C5FD', marginBottom: 8 },
@@ -2438,6 +2713,16 @@ const styles = StyleSheet.create({
   summaryLeft: {
     flex: 1,
     gap: 2,
+  },
+  statusRowCompact: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  statusBadgeText: {
+    fontWeight: '700',
+    fontSize: 12,
   },
   input: {
     backgroundColor: '#111827',

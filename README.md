@@ -20,6 +20,7 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - Edit/delete transaction history per asset
 - Screenshot warning for green-balance flex moments
 - Local alert engine (create rules, trigger checks on refresh, rule history)
+- In-app diagnostics (feed health, cloud sync state, local analytics/crash logs)
 - Ad placeholders:
   - banner placeholder blocks
   - interstitial placeholder trigger button
@@ -88,8 +89,8 @@ npm run dev:android:emulator
 
 ## Suggested next tasks (App Boy backlog)
 
-1. Add persistent local storage for holdings.
-2. Add push notifications for alert triggers (current engine is local/in-app).
-3. Add wallet import APIs (read-only).
-4. Add premium toggle (remove ads + advanced alerts).
-5. Add analytics + crash reporting.
+1. Add push notifications for alert triggers (current engine is local/in-app).
+2. Add wallet import APIs (read-only).
+3. Add premium toggle (remove ads + advanced alerts).
+4. Add remote crash sink + event export (current telemetry is local-only).
+5. Add performance pass (launch time, list scroll, chart updates).
