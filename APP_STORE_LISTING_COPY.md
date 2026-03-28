@@ -32,13 +32,13 @@ Poorfolio focuses on speed and clarity. No complicated setup, no wallet keys, no
 crypto,portfolio,bitcoin,ethereum,solana,tracker,coin,pnl,investing,market
 
 ## Support URL
-https://example.com/poorfolio/support
+https://galt0x.github.io/poorfolio/support.html
 
 ## Marketing URL (optional)
-https://example.com/poorfolio
+https://galt0x.github.io/poorfolio/
 
 ## Privacy Policy URL
-https://example.com/poorfolio/privacy
+https://galt0x.github.io/poorfolio/privacy.html
 
 ## Release Notes (v1.0.0)
 - Initial Poorfolio release

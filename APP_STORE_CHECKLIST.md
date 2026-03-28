@@ -32,11 +32,14 @@ eas submit -p ios --profile production --latest
 - [ ] Subtitle (<=30 chars)
 - [ ] Description
 - [ ] Keywords
-- [ ] Support URL
-- [ ] Marketing URL (optional)
-- [ ] Privacy Policy URL
+- [ ] Support URL (prepared target: `https://galt0x.github.io/poorfolio/support.html`)
+- [ ] Marketing URL (optional; prepared target: `https://galt0x.github.io/poorfolio/`)
+- [ ] Privacy Policy URL (prepared target: `https://galt0x.github.io/poorfolio/privacy.html`)
 - [ ] App icon 1024x1024 (no alpha)
 - [ ] iPhone screenshots (required)
+  - generated files: `store-assets/screenshots/ios-01-portfolio.png` ... `ios-04-holdings.png`
+  - regenerate command (while `npm run web -- --port 19007` is running):
+    - `node scripts/capture-store-screenshots.mjs`
 
 ## 5) Content/compliance forms
 
