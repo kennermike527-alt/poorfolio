@@ -12,7 +12,7 @@
 - [x] Motion system baseline defined (`MOTION_SYSTEM.md`)
 - [x] Motion experiment framework defined (`MOTION_EXPERIMENT_PLAN.md`)
 - [ ] Motion Sprint v1 implementation (press feedback, tab transitions, pull-to-refresh success cue, skeleton loading)
-- [ ] Complete alert engine (not placeholder UI)
+- [x] Complete alert engine (not placeholder UI)
 - [ ] Add crash reporting + basic analytics
 - [ ] Harden auth/session flows (cold start + sign-out edge cases)
 - [ ] Add empty/loading/error states for all portfolio and watchlist views

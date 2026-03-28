@@ -17,7 +17,7 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - Optional cross-device cloud sync (Supabase-backed)
 - Watchlist screen
 - Screenshot warning for green-balance flex moments
-- Price alerts placeholder screen (UI stub)
+- Local alert engine (create rules, trigger checks on refresh, rule history)
 - Ad placeholders:
   - banner placeholder blocks
   - interstitial placeholder trigger button
@@ -87,7 +87,7 @@ npm run dev:android:emulator
 ## Suggested next tasks (App Boy backlog)
 
 1. Add persistent local storage for holdings.
-2. Add real alert engine + push notifications.
+2. Add push notifications for alert triggers (current engine is local/in-app).
 3. Add wallet import APIs (read-only).
 4. Add premium toggle (remove ads + advanced alerts).
 5. Add analytics + crash reporting.

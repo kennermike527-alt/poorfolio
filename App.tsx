@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -69,11 +70,41 @@ type CelebrationState = {
   firstSyncConfettiDone: boolean;
 };
 
+type AlertCondition = 'above' | 'below' | 'change_up' | 'change_down';
+
+type AlertRule = {
+  id: string;
+  coinId: string;
+  symbol: string;
+  name: string;
+  condition: AlertCondition;
+  target: number;
+  repeat: boolean;
+  enabled: boolean;
+  createdAt: string;
+  lastTriggeredAt?: string;
+};
+
+type AlertEvent = {
+  id: string;
+  ruleId: string;
+  coinId: string;
+  symbol: string;
+  name: string;
+  condition: AlertCondition;
+  target: number;
+  observedPrice: number;
+  observedChange: number;
+  triggeredAt: string;
+};
+
 const STORAGE_USER = 'poorfolio:user';
 const STORAGE_SESSION = 'poorfolio:session';
 const STORAGE_HOLDINGS = 'poorfolio:holdings';
 const STORAGE_HOLDINGS_EDITED_AT = 'poorfolio:holdings_edited_at';
 const STORAGE_CELEBRATIONS = 'poorfolio:celebrations';
+const STORAGE_ALERT_RULES = 'poorfolio:alert_rules';
+const STORAGE_ALERT_EVENTS = 'poorfolio:alert_events';
 
 const AUTO_REFRESH_MS = 60_000;
 
@@ -85,6 +116,13 @@ const expressionFromPnl = (pnlPercent: number): WojakExpression => {
   if (pnlPercent > -20) return 'worried';
   if (pnlPercent > -40) return 'crying';
   return 'doomer';
+};
+
+const alertConditionLabel = (condition: AlertCondition): string => {
+  if (condition === 'above') return 'Price above';
+  if (condition === 'below') return 'Price below';
+  if (condition === 'change_up') return '24h change above';
+  return '24h change below';
 };
 
 const DEFAULT_COINS: CoinRef[] = [
@@ -195,6 +233,12 @@ export default function App() {
   const [manualRefreshStepDone, setManualRefreshStepDone] = useState(false);
   const [refreshPulse, setRefreshPulse] = useState(false);
   const [celebrations, setCelebrations] = useState<CelebrationState>({ firstSyncConfettiDone: false });
+  const [alertRules, setAlertRules] = useState<AlertRule[]>([]);
+  const [alertEvents, setAlertEvents] = useState<AlertEvent[]>([]);
+  const [alertSymbolInput, setAlertSymbolInput] = useState('BTC');
+  const [alertCondition, setAlertCondition] = useState<AlertCondition>('above');
+  const [alertTargetInput, setAlertTargetInput] = useState('');
+  const [alertRepeat, setAlertRepeat] = useState(false);
   const [localHoldingsEditedAt, setLocalHoldingsEditedAt] = useState<string>(new Date(0).toISOString());
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'off' | 'syncing' | 'ok' | 'error'>('off');
   const [lastCloudSync, setLastCloudSync] = useState<string>('never');
@@ -277,6 +321,12 @@ export default function App() {
     return { costBasis, currentValue, pnl, pnlPct };
   }, [holdings, prices]);
 
+  const activeAlertCount = useMemo(() => alertRules.filter((rule) => rule.enabled).length, [alertRules]);
+  const triggeredTodayCount = useMemo(() => {
+    const today = todayYmd();
+    return alertEvents.filter((event) => event.triggeredAt.slice(0, 10) === today).length;
+  }, [alertEvents]);
+
   const rangedHistory = useMemo(() => {
     if (history.length === 0) return [];
     if (chartRange === 'ALL') return history;
@@ -313,8 +363,8 @@ export default function App() {
 
   const chartTint = useMemo(() => {
     const intensity = Math.min(0.3, Math.abs(chartDeltaVsNow.pct) / 100);
-    if (chartDeltaVsNow.value >= 0) return `rgba(57, 255, 136, ${intensity})`;
-    return `rgba(255, 77, 109, ${intensity})`;
+    if (chartDeltaVsNow.value >= 0) return `rgba(34, 197, 94, ${intensity})`;
+    return `rgba(239, 68, 68, ${intensity})`;
   }, [chartDeltaVsNow.pct, chartDeltaVsNow.value]);
 
   const graphMood = useMemo(() => expressionFromPnl(chartDeltaVsNow.pct), [chartDeltaVsNow.pct]);
@@ -335,12 +385,14 @@ export default function App() {
 
   const bootstrapSession = async () => {
     try {
-      const [userRaw, sessionRaw, holdingsRaw, celebrationsRaw, holdingsEditedRaw] = await Promise.all([
+      const [userRaw, sessionRaw, holdingsRaw, celebrationsRaw, holdingsEditedRaw, alertRulesRaw, alertEventsRaw] = await Promise.all([
         AsyncStorage.getItem(STORAGE_USER),
         AsyncStorage.getItem(STORAGE_SESSION),
         AsyncStorage.getItem(STORAGE_HOLDINGS),
         AsyncStorage.getItem(STORAGE_CELEBRATIONS),
         AsyncStorage.getItem(STORAGE_HOLDINGS_EDITED_AT),
+        AsyncStorage.getItem(STORAGE_ALERT_RULES),
+        AsyncStorage.getItem(STORAGE_ALERT_EVENTS),
       ]);
 
       if (userRaw) {
@@ -386,6 +438,20 @@ export default function App() {
         }
       }
 
+      if (alertRulesRaw) {
+        const parsed = JSON.parse(alertRulesRaw) as AlertRule[];
+        if (Array.isArray(parsed)) {
+          setAlertRules(parsed);
+        }
+      }
+
+      if (alertEventsRaw) {
+        const parsed = JSON.parse(alertEventsRaw) as AlertEvent[];
+        if (Array.isArray(parsed)) {
+          setAlertEvents(parsed);
+        }
+      }
+
       if (userRaw) {
         setIsAuthed(sessionRaw === '1');
       }
@@ -408,6 +474,22 @@ export default function App() {
   const persistCelebrations = async (next: CelebrationState) => {
     try {
       await AsyncStorage.setItem(STORAGE_CELEBRATIONS, JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
+  const persistAlertRules = async (next: AlertRule[]) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_ALERT_RULES, JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
+  const persistAlertEvents = async (next: AlertEvent[]) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_ALERT_EVENTS, JSON.stringify(next));
     } catch (err) {
       console.warn(err);
     }
@@ -597,6 +679,18 @@ export default function App() {
   }, [holdings, authReady]);
 
   useEffect(() => {
+    if (!authReady) return;
+    void persistAlertRules(alertRules);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alertRules, authReady]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void persistAlertEvents(alertEvents);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alertEvents, authReady]);
+
+  useEffect(() => {
     setCoinResultLimit(12);
   }, [coinQuery]);
 
@@ -709,6 +803,109 @@ export default function App() {
     return prefix ?? null;
   };
 
+  const evaluateAlertRules = (nextPrices: PriceMap, nextChanges: ChangeMap) => {
+    if (alertRules.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const triggered: AlertEvent[] = [];
+
+    setAlertRules((prev) => {
+      let changed = false;
+      const next = prev.map((rule) => {
+        if (!rule.enabled) return rule;
+
+        const observedPrice = Number(nextPrices[rule.coinId] ?? 0);
+        const observedChange = Number(nextChanges[rule.coinId] ?? 0);
+
+        let met = false;
+        if (rule.condition === 'above') met = observedPrice >= rule.target;
+        else if (rule.condition === 'below') met = observedPrice <= rule.target;
+        else if (rule.condition === 'change_up') met = observedChange >= rule.target;
+        else met = observedChange <= -Math.abs(rule.target);
+
+        if (!met) return rule;
+
+        const lastMs = Date.parse(rule.lastTriggeredAt ?? '1970-01-01T00:00:00.000Z');
+        const withinCooldown = Number.isFinite(lastMs) && nowMs - lastMs < 5 * 60 * 1000;
+        if (rule.repeat && withinCooldown) return rule;
+
+        triggered.push({
+          id: `${rule.id}-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
+          ruleId: rule.id,
+          coinId: rule.coinId,
+          symbol: rule.symbol,
+          name: rule.name,
+          condition: rule.condition,
+          target: rule.target,
+          observedPrice,
+          observedChange,
+          triggeredAt: nowIso,
+        });
+
+        changed = true;
+        return {
+          ...rule,
+          enabled: rule.repeat,
+          lastTriggeredAt: nowIso,
+        };
+      });
+
+      return changed ? next : prev;
+    });
+
+    if (triggered.length > 0) {
+      setAlertEvents((prev) => [...triggered, ...prev].slice(0, 120));
+      const first = triggered[0];
+      Alert.alert(
+        `Alert hit: ${first.symbol}`,
+        `${alertConditionLabel(first.condition)} ${first.target.toFixed(4)}\nNow ${first.observedPrice.toFixed(4)} (${first.observedChange.toFixed(2)}%)`
+      );
+    }
+  };
+
+  const addAlertRule = () => {
+    const coin = resolveCoin(alertSymbolInput);
+    if (!coin) {
+      Alert.alert('Coin not found', 'Enter a valid symbol, name, or coin ID first.');
+      return;
+    }
+
+    const target = Number(alertTargetInput);
+    if (!Number.isFinite(target) || target <= 0) {
+      Alert.alert('Invalid target', 'Target must be a number greater than 0.');
+      return;
+    }
+
+    const nextRule: AlertRule = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      coinId: coin.id,
+      symbol: coin.symbol,
+      name: coin.name,
+      condition: alertCondition,
+      target,
+      repeat: alertRepeat,
+      enabled: true,
+      createdAt: new Date().toISOString(),
+    };
+
+    setAlertRules((prev) => [nextRule, ...prev]);
+    setAlertTargetInput('');
+    Alert.alert('Alert created', `${coin.symbol} · ${alertConditionLabel(alertCondition)} ${target.toFixed(4)}`);
+  };
+
+  const toggleAlertRule = (id: string) => {
+    setAlertRules((prev) => prev.map((rule) => (rule.id === id ? { ...rule, enabled: !rule.enabled } : rule)));
+  };
+
+  const removeAlertRule = (id: string) => {
+    setAlertRules((prev) => prev.filter((rule) => rule.id !== id));
+  };
+
+  const clearAlertEvents = () => {
+    setAlertEvents([]);
+  };
+
   const refreshPrices = async () => {
     setLoading(true);
     try {
@@ -727,6 +924,7 @@ export default function App() {
 
       setPrices(nextPrices);
       setChanges(nextChanges);
+      evaluateAlertRules(nextPrices, nextChanges);
       setLastRefresh(new Date().toLocaleTimeString());
     } catch (err) {
       console.warn(err);
@@ -1050,7 +1248,7 @@ export default function App() {
 
     return (
       <LinearGradient
-        colors={summary.pnl >= 0 ? ['#0a0616', '#1b0f33', '#120a24'] : ['#150916', '#3a0f2f', '#120a24']}
+        colors={summary.pnl >= 0 ? ['#0B1220', '#17213A', '#0F172A'] : ['#1A1020', '#32182E', '#0F172A']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.card, styles.heroGradient, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}
@@ -1061,7 +1259,7 @@ export default function App() {
 
         <View style={styles.summaryRow}>
           <View style={styles.summaryLeft}>
-            <Text style={styles.dashboardLabel}>Neon Portfolio</Text>
+            <Text style={styles.dashboardLabel}>Portfolio</Text>
             <Text style={styles.metricBig}>${summary.currentValue.toFixed(2)}</Text>
             <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
               PnL: {summary.pnl >= 0 ? '+' : ''}${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
@@ -1091,7 +1289,7 @@ export default function App() {
 
         {historyLoading ? (
           <View style={styles.chartLoading}>
-            <ActivityIndicator color="#00e5ff" />
+            <ActivityIndicator color="#93C5FD" />
             <Text style={styles.muted}>Building growth chart…</Text>
           </View>
         ) : rangedHistory.length === 0 || !chartMeta ? (
@@ -1111,8 +1309,8 @@ export default function App() {
                 const alpha = Math.min(0.9, 0.25 + Math.abs(diffPctVsNow) / 25);
                 const barColor =
                   diffPctVsNow >= 0
-                    ? `rgba(57, 255, 136, ${alpha})`
-                    : `rgba(255, 77, 109, ${alpha})`;
+                    ? `rgba(34, 197, 94, ${alpha})`
+                    : `rgba(239, 68, 68, ${alpha})`;
 
                 return (
                   <View
@@ -1121,9 +1319,9 @@ export default function App() {
                       styles.chartBar,
                       {
                         height: h,
-                        backgroundColor: isSelected ? (diffPctVsNow >= 0 ? '#39ff88' : '#ff4d6d') : barColor,
+                        backgroundColor: isSelected ? (diffPctVsNow >= 0 ? '#16A34A' : '#DC2626') : barColor,
                         borderWidth: isSelected ? 1 : 0,
-                        borderColor: isSelected ? '#eef0ff' : 'transparent',
+                        borderColor: isSelected ? '#E2E8F0' : 'transparent',
                       },
                     ]}
                   />
@@ -1420,20 +1618,148 @@ export default function App() {
     </>
   );
 
-  const renderAlerts = () => (
-    <>
-      <Text style={styles.sectionTitle}>Price Alerts (MVP placeholder)</Text>
-      <View style={styles.card}>
-        <Text style={styles.muted}>
-          In v1 this is a UI placeholder. Next: store alert rules + local push notifications.
-        </Text>
-        <Text style={styles.muted}>Example rule: “Alert me if BTC is above $120,000”.</Text>
-      </View>
-      <View style={styles.adBanner}>
-        <Text style={styles.adText}>Banner Ad Placeholder</Text>
-      </View>
-    </>
-  );
+  const renderAlerts = () => {
+    const suggestedCoins = trackedCoins.slice(0, 8);
+
+    return (
+      <>
+        <Text style={styles.sectionTitle}>Price alerts</Text>
+        <View style={styles.card}>
+          <Text style={styles.muted}>Active rules: {activeAlertCount} · Triggered today: {triggeredTodayCount}</Text>
+
+          <TextInput
+            value={alertSymbolInput}
+            onChangeText={setAlertSymbolInput}
+            placeholder="Coin symbol / name / id (e.g. BTC, sui)"
+            autoCapitalize="characters"
+            style={styles.input}
+          />
+
+          {suggestedCoins.length > 0 && (
+            <View style={styles.quickChipRow}>
+              {suggestedCoins.map((coin) => (
+                <Pressable
+                  key={coin.id}
+                  style={({ pressed }) => [styles.quickChip, pressed && !reduceMotion && styles.pressShrink]}
+                  onPress={() => setAlertSymbolInput(coin.symbol)}
+                >
+                  <Text style={styles.quickChipText}>{coin.symbol}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          <View style={styles.conditionRow}>
+            {([
+              { key: 'above', label: 'Price above' },
+              { key: 'below', label: 'Price below' },
+              { key: 'change_up', label: '24h ↑' },
+              { key: 'change_down', label: '24h ↓' },
+            ] as Array<{ key: AlertCondition; label: string }>).map((item) => (
+              <Pressable
+                key={item.key}
+                style={({ pressed }) => [
+                  styles.conditionChip,
+                  alertCondition === item.key && styles.conditionChipActive,
+                  pressed && !reduceMotion && styles.pressShrink,
+                ]}
+                onPress={() => setAlertCondition(item.key)}
+              >
+                <Text style={[styles.conditionChipText, alertCondition === item.key && styles.conditionChipTextActive]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <TextInput
+            value={alertTargetInput}
+            onChangeText={setAlertTargetInput}
+            placeholder={alertCondition.startsWith('change') ? 'Target percent (e.g. 5)' : 'Target price USD'}
+            keyboardType="decimal-pad"
+            style={styles.input}
+          />
+
+          <Pressable
+            style={({ pressed }) => [styles.inlineToggle, alertRepeat && styles.inlineToggleActive, pressed && !reduceMotion && styles.pressShrink]}
+            onPress={() => setAlertRepeat((v) => !v)}
+          >
+            <Text style={[styles.inlineToggleText, alertRepeat && styles.inlineToggleTextActive]}>
+              Repeat alert every time condition is met
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [styles.button, pressed && !reduceMotion && styles.pressShrink]}
+            onPress={() => {
+              void runSelectionHaptic();
+              addAlertRule();
+            }}
+          >
+            <Text style={styles.buttonText}>Create alert</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.sectionTitle}>Rules</Text>
+        {alertRules.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.muted}>No rules yet. Create one above.</Text>
+          </View>
+        ) : (
+          alertRules.map((rule) => (
+            <View key={rule.id} style={styles.holdingCard}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.holdingTitle}>{rule.symbol}</Text>
+                <Text style={styles.holdingSubTitle}>{alertConditionLabel(rule.condition)} {rule.target.toFixed(4)}</Text>
+                <Text style={styles.muted}>Mode: {rule.repeat ? 'repeat' : 'one-time'} · {rule.enabled ? 'enabled' : 'paused'}</Text>
+                {!!rule.lastTriggeredAt && <Text style={styles.muted}>Last hit: {new Date(rule.lastTriggeredAt).toLocaleString()}</Text>}
+              </View>
+              <View style={{ gap: 6 }}>
+                <Pressable style={styles.smallActionBtn} onPress={() => toggleAlertRule(rule.id)}>
+                  <Text style={styles.smallActionText}>{rule.enabled ? 'Pause' : 'Resume'}</Text>
+                </Pressable>
+                <Pressable style={styles.deleteButton} onPress={() => removeAlertRule(rule.id)}>
+                  <Text style={styles.deleteText}>Delete</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))
+        )}
+
+        <Text style={styles.sectionTitle}>Triggered</Text>
+        {alertEvents.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.muted}>No alerts triggered yet.</Text>
+          </View>
+        ) : (
+          <>
+            <Pressable style={styles.ghostButton} onPress={clearAlertEvents}>
+              <Text style={styles.ghostButtonText}>Clear triggered history</Text>
+            </Pressable>
+            {alertEvents.slice(0, 20).map((event) => (
+              <View key={event.id} style={styles.watchCard}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.holdingTitle}>{event.symbol}</Text>
+                  <Text style={styles.holdingSubTitle}>{alertConditionLabel(event.condition)} {event.target.toFixed(4)}</Text>
+                  <Text style={styles.muted}>{new Date(event.triggeredAt).toLocaleString()}</Text>
+                </View>
+                <View style={styles.watchRight}>
+                  <Text style={styles.watchPrice}>${event.observedPrice.toFixed(4)}</Text>
+                  <Text style={[styles.watchChange, event.observedChange >= 0 ? styles.green : styles.red]}>
+                    {event.observedChange >= 0 ? '+' : ''}{event.observedChange.toFixed(2)}%
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </>
+        )}
+
+        <View style={styles.adBanner}>
+          <Text style={styles.adText}>Banner Ad Placeholder</Text>
+        </View>
+      </>
+    );
+  };
 
   const renderAuth = () => (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -1519,7 +1845,7 @@ export default function App() {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.bootWrap}>
-          <ActivityIndicator color="#00e5ff" />
+          <ActivityIndicator color="#93C5FD" />
           <Text style={styles.muted}>Booting Poorfolio...</Text>
         </View>
       </SafeAreaView>
@@ -1547,7 +1873,7 @@ export default function App() {
             accessibilityRole="button"
             accessibilityLabel="Log out"
             hitSlop={10}
-            android_ripple={{ color: '#1a1630' }}
+            android_ripple={{ color: '#334155' }}
           >
             <Text style={styles.logoutText}>Logout</Text>
           </Pressable>
@@ -1555,7 +1881,7 @@ export default function App() {
       </View>
 
       <Text style={[styles.subhead, refreshPulse && styles.subheadPulse]}>
-        Last refresh: {lastRefresh} | Auto refresh every 60s | Pull down to refresh
+        Last refresh: {lastRefresh} | Alerts active: {activeAlertCount} | Auto refresh every 60s
       </Text>
 
       <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
@@ -1568,7 +1894,7 @@ export default function App() {
                 void runSelectionHaptic();
                 void refreshAll('manual');
               }}
-              tintColor="#00e5ff"
+              tintColor="#93C5FD"
             />
           }
         >
@@ -1620,7 +1946,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#05040a' },
+  safe: { flex: 1, backgroundColor: '#0B1220' },
   header: {
     paddingHorizontal: 16,
     paddingTop: 14,
@@ -1630,48 +1956,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 5,
   },
-  title: { color: '#ffffff', fontSize: 28, fontWeight: '800' },
-  headerUser: { color: '#8b84b8', fontSize: 12, marginTop: 2 },
-  subhead: { color: '#d1d4ff', paddingHorizontal: 16, marginBottom: 8, fontSize: 13 },
-  subheadPulse: { color: '#e8f3ff' },
+  title: { color: '#F8FAFC', fontSize: 28, fontWeight: '800' },
+  headerUser: { color: '#64748B', fontSize: 12, marginTop: 2 },
+  subhead: { color: '#E2E8F0', paddingHorizontal: 16, marginBottom: 8, fontSize: 13 },
+  subheadPulse: { color: '#DBEAFE' },
   bootWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   authWrap: { padding: 16, gap: 10, paddingTop: 36, paddingBottom: 28 },
-  authTagline: { color: '#00e5ff', marginBottom: 8 },
+  authTagline: { color: '#93C5FD', marginBottom: 8 },
   authModeRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   authModeBtn: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     paddingVertical: 9,
     alignItems: 'center',
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
   authModeBtnActive: {
-    borderColor: '#00b8ff',
+    borderColor: '#3B82F6',
     backgroundColor: '#2a1452',
   },
-  authModeText: { color: '#9aa4d2', fontWeight: '700', fontSize: 12 },
-  authModeTextActive: { color: '#e8f3ff' },
+  authModeText: { color: '#94A3B8', fontWeight: '700', fontSize: 12 },
+  authModeTextActive: { color: '#DBEAFE' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   refresh: {
-    backgroundColor: '#0088ff',
+    backgroundColor: '#2563EB',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 12,
     minWidth: 84,
     alignItems: 'center',
   },
-  refreshText: { color: '#ffffff', fontWeight: '700' },
+  refreshText: { color: '#F8FAFC', fontWeight: '700' },
   logoutBtn: {
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 10,
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
-  logoutText: { color: '#eef0ff', fontWeight: '700' },
+  logoutText: { color: '#E2E8F0', fontWeight: '700' },
   bottomBar: {
     flexDirection: 'row',
     paddingHorizontal: 10,
@@ -1679,34 +2005,34 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 6,
     borderTopWidth: 1,
-    borderTopColor: '#1a1630',
-    backgroundColor: '#05040a',
+    borderTopColor: '#334155',
+    backgroundColor: '#0B1220',
   },
   bottomTab: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 10,
     paddingVertical: 10,
     alignItems: 'center',
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
   bottomTabActive: {
     backgroundColor: '#2a1452',
-    borderColor: '#00e5ff',
+    borderColor: '#93C5FD',
   },
   bottomTabText: {
-    color: '#9aa4d2',
+    color: '#94A3B8',
     fontWeight: '700',
     fontSize: 11,
   },
   bottomTabTextActive: {
-    color: '#eef0ff',
+    color: '#E2E8F0',
   },
   content: { padding: 16, gap: 10, paddingBottom: 88 },
-  sectionTitle: { color: '#eef0ff', fontSize: 19, fontWeight: '700', marginTop: 4 },
-  dashboardLabel: { color: '#9fe8ff', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
-  metricBig: { color: '#fffffffff', fontSize: 34, fontWeight: '800', marginTop: 2 },
+  sectionTitle: { color: '#E2E8F0', fontSize: 19, fontWeight: '700', marginTop: 4 },
+  dashboardLabel: { color: '#BFDBFE', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
+  metricBig: { color: '#F8FAFCfff', fontSize: 34, fontWeight: '800', marginTop: 2 },
   heroWojakBg: {
     position: 'absolute',
     right: -16,
@@ -1714,7 +2040,7 @@ const styles = StyleSheet.create({
     opacity: 0.18,
   },
   heroInlineMeta: {
-    color: '#aeb7e8',
+    color: '#9FB1D1',
     fontSize: 12,
     marginTop: 3,
   },
@@ -1728,25 +2054,25 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15,23,42,0.7)',
   },
   moodChipUp: {
-    borderColor: '#39ff88',
+    borderColor: '#16A34A',
   },
   moodChipDown: {
-    borderColor: '#ff4d6d',
+    borderColor: '#DC2626',
   },
   moodChipTop: {
-    color: '#9fe8ff',
+    color: '#BFDBFE',
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   moodChipMain: {
-    color: '#fffffffff',
+    color: '#F8FAFCfff',
     fontWeight: '800',
     fontSize: 15,
     marginTop: 1,
   },
   moodChipSub: {
-    color: '#9aa4d2',
+    color: '#94A3B8',
     fontSize: 11,
     marginTop: 1,
   },
@@ -1759,21 +2085,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pnlBadgeUp: {
-    borderColor: '#39ff88',
+    borderColor: '#16A34A',
     backgroundColor: 'rgba(22,163,74,0.16)',
   },
   pnlBadgeDown: {
-    borderColor: '#ff4d6d',
+    borderColor: '#DC2626',
     backgroundColor: 'rgba(220,38,38,0.14)',
   },
   pnlBadgeLabel: {
-    color: '#d1d4ff',
+    color: '#E2E8F0',
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   pnlBadgeValue: {
-    color: '#fffffffff',
+    color: '#F8FAFCfff',
     fontSize: 13,
     fontWeight: '800',
     marginTop: 2,
@@ -1782,52 +2108,52 @@ const styles = StyleSheet.create({
   heroStatCard: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 8,
     backgroundColor: 'rgba(15,23,42,0.62)',
   },
-  heroStatLabel: { color: '#00e5ff', fontSize: 11, fontWeight: '700' },
-  heroStatValue: { color: '#fffffffff', fontSize: 13, fontWeight: '800', marginTop: 2 },
+  heroStatLabel: { color: '#93C5FD', fontSize: 11, fontWeight: '700' },
+  heroStatValue: { color: '#F8FAFCfff', fontSize: 13, fontWeight: '800', marginTop: 2 },
   detailsToggle: {
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     alignSelf: 'flex-start',
     paddingVertical: 6,
     paddingHorizontal: 10,
     marginTop: 8,
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
   detailsToggleText: {
-    color: '#d1d4ff',
+    color: '#E2E8F0',
     fontWeight: '700',
     fontSize: 12,
   },
   detailsPanel: {
     marginTop: 8,
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 10,
     backgroundColor: 'rgba(15,23,42,0.62)',
     padding: 9,
     gap: 2,
   },
   detailsPanelText: {
-    color: '#e8f3ff',
+    color: '#DBEAFE',
     fontSize: 12,
   },
   card: {
-    backgroundColor: '#120f1f',
-    borderColor: '#1a1630',
+    backgroundColor: '#1F2937',
+    borderColor: '#334155',
     borderWidth: 1,
     borderRadius: 14,
     padding: 12,
     gap: 6,
   },
   heroGradient: {
-    shadowColor: '#00e5ff',
+    shadowColor: '#93C5FD',
     shadowOpacity: 0.18,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
@@ -1850,72 +2176,72 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   input: {
-    backgroundColor: '#0c0a17',
-    color: '#eef0ff',
-    borderColor: '#3a2a66',
+    backgroundColor: '#111827',
+    color: '#E2E8F0',
+    borderColor: '#334155',
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 10,
   },
   button: {
-    backgroundColor: '#00b8ff',
+    backgroundColor: '#3B82F6',
     borderRadius: 10,
     paddingVertical: 11,
     alignItems: 'center',
     marginTop: 4,
-    shadowColor: '#00b8ff',
+    shadowColor: '#3B82F6',
     shadowOpacity: 0.28,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
   buttonDisabled: {
-    backgroundColor: '#3a2a66',
+    backgroundColor: '#334155',
     shadowOpacity: 0,
     elevation: 0,
   },
-  buttonText: { color: '#ffffff', fontWeight: '700' },
+  buttonText: { color: '#F8FAFC', fontWeight: '700' },
   googleButton: {
     borderWidth: 1,
-    borderColor: '#0088ff',
+    borderColor: '#2563EB',
     borderRadius: 10,
     paddingVertical: 11,
     alignItems: 'center',
     marginTop: 6,
-    backgroundColor: '#111028',
+    backgroundColor: '#0B1736',
   },
   googleButtonDisabled: {
-    borderColor: '#3a2a66',
-    backgroundColor: '#0c0a17',
+    borderColor: '#334155',
+    backgroundColor: '#111827',
   },
   googleButtonText: {
-    color: '#e8f3ff',
+    color: '#DBEAFE',
     fontWeight: '700',
   },
   ghostButton: {
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     paddingVertical: 10,
     alignItems: 'center',
     marginTop: 2,
   },
-  ghostButtonText: { color: '#d1d4ff', fontWeight: '700' },
-  metric: { color: '#eef0ff' },
-  muted: { color: '#b4b8e8' },
-  green: { color: '#39ff88', fontWeight: '700' },
-  red: { color: '#ff4d6d', fontWeight: '700' },
+  ghostButtonText: { color: '#E2E8F0', fontWeight: '700' },
+  metric: { color: '#E2E8F0' },
+  muted: { color: '#CBD5E1' },
+  green: { color: '#16A34A', fontWeight: '700' },
+  red: { color: '#DC2626', fontWeight: '700' },
   holdingCard: {
-    backgroundColor: '#120f1f',
-    borderColor: '#1a1630',
+    backgroundColor: '#1F2937',
+    borderColor: '#334155',
     borderWidth: 1,
     borderRadius: 10,
     padding: 12,
     flexDirection: 'row',
     gap: 12,
   },
-  holdingTitle: { color: '#ffffff', fontSize: 16, fontWeight: '700' },
+  holdingTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '700' },
   deleteButton: {
     alignSelf: 'flex-start',
     backgroundColor: '#3b1030',
@@ -1923,18 +2249,18 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 10,
   },
-  deleteText: { color: '#ff9ad8', fontWeight: '700' },
+  deleteText: { color: '#FDA4AF', fontWeight: '700' },
   adBanner: {
     marginTop: 8,
     borderWidth: 1,
-    borderColor: '#4a3b7a',
+    borderColor: '#475569',
     borderStyle: 'dashed',
     borderRadius: 10,
     paddingVertical: 14,
     alignItems: 'center',
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
-  adText: { color: '#00e5ff', fontWeight: '700' },
+  adText: { color: '#93C5FD', fontWeight: '700' },
   suggestionWrap: {
     gap: 6,
     marginVertical: 4,
@@ -1942,22 +2268,22 @@ const styles = StyleSheet.create({
   },
   suggestionChip: {
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 10,
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
   suggestionChipActive: {
-    borderColor: '#00b8ff',
+    borderColor: '#3B82F6',
     backgroundColor: '#2a1452',
   },
   suggestionText: {
-    color: '#eef0ff',
+    color: '#E2E8F0',
     fontWeight: '700',
   },
   suggestionMeta: {
-    color: '#9aa4d2',
+    color: '#94A3B8',
     marginTop: 1,
     fontSize: 12,
   },
@@ -1970,28 +2296,109 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   suggestionCount: {
-    color: '#9fa6da',
+    color: '#8EA1C1',
     fontSize: 11,
     flex: 1,
   },
   suggestionMoreBtn: {
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     paddingVertical: 6,
     paddingHorizontal: 10,
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
   suggestionMoreText: {
-    color: '#d1d4ff',
+    color: '#E2E8F0',
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  quickChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  quickChip: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 999,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    backgroundColor: '#0F172A',
+  },
+  quickChipText: {
+    color: '#BFDBFE',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  conditionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  conditionChip: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#111827',
+  },
+  conditionChipActive: {
+    borderColor: '#93C5FD',
+    backgroundColor: '#2a1452',
+  },
+  conditionChipText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  conditionChipTextActive: {
+    color: '#E2E8F0',
+  },
+  inlineToggle: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: '#111827',
+  },
+  inlineToggleActive: {
+    borderColor: '#3B82F6',
+    backgroundColor: '#0B1736',
+  },
+  inlineToggleText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  inlineToggleTextActive: {
+    color: '#DBEAFE',
+  },
+  smallActionBtn: {
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    backgroundColor: '#111827',
+  },
+  smallActionText: {
+    color: '#E2E8F0',
     fontWeight: '700',
     fontSize: 12,
   },
   activeCoinCard: {
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 10,
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
     padding: 10,
     marginTop: 2,
     marginBottom: 2,
@@ -2000,22 +2407,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   activeCoinTitle: {
-    color: '#fffffffff',
+    color: '#F8FAFCfff',
     fontWeight: '800',
     fontSize: 14,
   },
   activeCoinSub: {
-    color: '#9aa4d2',
+    color: '#94A3B8',
     fontSize: 12,
     marginTop: 1,
   },
   activeCoinId: {
-    color: '#8e87c2',
+    color: '#7F8EA8',
     fontSize: 11,
     marginTop: 2,
   },
   activeCoinWarn: {
-    color: '#ffb300',
+    color: '#F59E0B',
     fontSize: 11,
     marginTop: 2,
     fontWeight: '700',
@@ -2024,7 +2431,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   activeCoinPrice: {
-    color: '#fffffffff',
+    color: '#F8FAFCfff',
     fontWeight: '800',
   },
   activeCoinChange: {
@@ -2036,7 +2443,7 @@ const styles = StyleSheet.create({
   },
   wojakCardActive: {
     borderWidth: 1,
-    borderColor: '#00e5ff',
+    borderColor: '#93C5FD',
     backgroundColor: 'rgba(23,37,84,0.9)',
     borderRadius: 12,
     paddingVertical: 10,
@@ -2051,23 +2458,23 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#3a2a66',
-    backgroundColor: '#080713',
+    borderColor: '#334155',
+    backgroundColor: '#0B0F1A',
   },
   wojakLabelActive: {
-    color: '#e8f3ff',
+    color: '#DBEAFE',
     fontWeight: '800',
     fontSize: 17,
   },
   wojakHint: {
-    color: '#aeb7e8',
+    color: '#9FB1D1',
     fontSize: 12,
     marginTop: 2,
   },
   wojakMetaBlock: {
     marginTop: 8,
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     paddingVertical: 6,
     paddingHorizontal: 8,
@@ -2075,12 +2482,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   wojakMetaDate: {
-    color: '#00e5ff',
+    color: '#93C5FD',
     fontSize: 11,
     fontWeight: '700',
   },
   wojakMetaValue: {
-    color: '#fffffffff',
+    color: '#F8FAFCfff',
     fontSize: 13,
     fontWeight: '800',
     marginTop: 1,
@@ -2095,7 +2502,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   allocLabel: {
-    color: '#eef0ff',
+    color: '#E2E8F0',
     width: 46,
     fontWeight: '700',
   },
@@ -2103,15 +2510,15 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 8,
     borderRadius: 999,
-    backgroundColor: '#1a1630',
+    backgroundColor: '#334155',
     overflow: 'hidden',
   },
   allocBarFill: {
     height: '100%',
-    backgroundColor: '#00b8ff',
+    backgroundColor: '#3B82F6',
   },
   allocPct: {
-    color: '#00e5ff',
+    color: '#93C5FD',
     width: 46,
     textAlign: 'right',
     fontWeight: '700',
@@ -2123,7 +2530,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 2,
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
     borderRadius: 8,
     padding: 8,
   },
@@ -2142,7 +2549,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   chartDeltaLabel: {
-    color: '#d1d4ff',
+    color: '#E2E8F0',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -2164,23 +2571,23 @@ const styles = StyleSheet.create({
   },
   rangeTab: {
     borderWidth: 1,
-    borderColor: '#3a2a66',
+    borderColor: '#334155',
     borderRadius: 8,
     paddingVertical: 6,
     paddingHorizontal: 10,
-    backgroundColor: '#0c0a17',
+    backgroundColor: '#111827',
   },
   rangeTabActive: {
-    borderColor: '#00e5ff',
+    borderColor: '#93C5FD',
     backgroundColor: '#2a1452',
   },
   rangeTabText: {
-    color: '#9aa4d2',
+    color: '#94A3B8',
     fontSize: 11,
     fontWeight: '800',
   },
   rangeTabTextActive: {
-    color: '#eef0ff',
+    color: '#E2E8F0',
   },
   holdingTopRow: {
     flexDirection: 'row',
@@ -2200,7 +2607,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   holdingSubTitle: {
-    color: '#9aa4d2',
+    color: '#94A3B8',
     fontSize: 12,
     marginTop: 1,
   },
@@ -2209,7 +2616,7 @@ const styles = StyleSheet.create({
     minWidth: 104,
   },
   holdingValue: {
-    color: '#fffffffff',
+    color: '#F8FAFCfff',
     fontSize: 18,
     fontWeight: '800',
   },
@@ -2218,8 +2625,8 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   watchCard: {
-    backgroundColor: '#120f1f',
-    borderColor: '#1a1630',
+    backgroundColor: '#1F2937',
+    borderColor: '#334155',
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
@@ -2231,7 +2638,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   watchPrice: {
-    color: '#fffffffff',
+    color: '#F8FAFCfff',
     fontSize: 16,
     fontWeight: '800',
   },
@@ -2243,7 +2650,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.97 }],
   },
   questCard: {
-    backgroundColor: '#120f1f',
+    backgroundColor: '#1F2937',
     borderColor: '#374151',
     borderWidth: 1,
     borderRadius: 12,
@@ -2252,16 +2659,16 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   questTitle: {
-    color: '#e8f3ff',
+    color: '#DBEAFE',
     fontWeight: '800',
     marginBottom: 2,
   },
   questItem: {
-    color: '#d1d4ff',
+    color: '#E2E8F0',
     fontSize: 13,
   },
   questHint: {
-    color: '#8b84b8',
+    color: '#64748B',
     marginTop: 2,
     fontSize: 12,
   },
@@ -2270,8 +2677,8 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   skeletonCard: {
-    backgroundColor: '#120f1f',
-    borderColor: '#1a1630',
+    backgroundColor: '#1F2937',
+    borderColor: '#334155',
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
