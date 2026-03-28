@@ -21,14 +21,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as ScreenCapture from 'expo-screen-capture';
 import ConfettiCannon from 'react-native-confetti-cannon';
-import { SvgXml } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { fetchRemotePortfolio, isCloudSyncConfigured, upsertRemotePortfolio } from './cloudSync';
-import { WOJAK_LABELS, WOJAK_SVGS } from './wojakSvgs';
-import type { WojakExpression } from './wojakSvgs';
 
 type Screen = 'portfolio' | 'add' | 'watchlist' | 'alerts';
 type ChartRange = '1D' | '7D' | '30D' | 'ALL';
@@ -125,16 +122,6 @@ const STORAGE_ANALYTICS_EVENTS = 'poorfolio:analytics_events';
 const STORAGE_CRASH_REPORTS = 'poorfolio:crash_reports';
 
 const AUTO_REFRESH_MS = 60_000;
-
-const expressionFromPnl = (pnlPercent: number): WojakExpression => {
-  if (pnlPercent > 40) return 'giga';
-  if (pnlPercent > 20) return 'confident';
-  if (pnlPercent > 5) return 'happy';
-  if (pnlPercent > -5) return 'neutral';
-  if (pnlPercent > -20) return 'worried';
-  if (pnlPercent > -40) return 'crying';
-  return 'doomer';
-};
 
 const alertConditionLabel = (condition: AlertCondition): string => {
   if (condition === 'above') return 'Price above';
@@ -336,18 +323,85 @@ export default function App() {
   const summary = useMemo(() => {
     let costBasis = 0;
     let currentValue = 0;
+    let dailyChangeValue = 0;
 
     for (const h of holdings) {
       const px = prices[h.coinId] ?? 0;
+      const current = h.amount * px;
+      const dailyPct = Number(changes[h.coinId] ?? 0);
+
       costBasis += h.amount * h.buyPrice;
-      currentValue += h.amount * px;
+      currentValue += current;
+      dailyChangeValue += current * (dailyPct / 100);
     }
 
     const pnl = currentValue - costBasis;
     const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
+    const dailyChangePct = currentValue > 0 ? (dailyChangeValue / currentValue) * 100 : 0;
 
-    return { costBasis, currentValue, pnl, pnlPct };
-  }, [holdings, prices]);
+    return { costBasis, currentValue, pnl, pnlPct, dailyChangeValue, dailyChangePct };
+  }, [holdings, prices, changes]);
+
+  const holdingSnapshots = useMemo(() => {
+    const byCoin = new Map<
+      string,
+      {
+        coinId: string;
+        symbol: string;
+        name: string;
+        amount: number;
+        costBasis: number;
+        currentValue: number;
+        allocation: number;
+        change24h: number;
+      }
+    >();
+
+    for (const h of holdings) {
+      const px = Number(prices[h.coinId] ?? 0);
+      const current = h.amount * px;
+      const existing = byCoin.get(h.coinId);
+      if (!existing) {
+        byCoin.set(h.coinId, {
+          coinId: h.coinId,
+          symbol: h.symbol,
+          name: h.name,
+          amount: h.amount,
+          costBasis: h.amount * h.buyPrice,
+          currentValue: current,
+          allocation: 0,
+          change24h: Number(changes[h.coinId] ?? 0),
+        });
+      } else {
+        existing.amount += h.amount;
+        existing.costBasis += h.amount * h.buyPrice;
+        existing.currentValue += current;
+      }
+    }
+
+    const total = [...byCoin.values()].reduce((sum, row) => sum + row.currentValue, 0);
+    const rows = [...byCoin.values()].map((row) => ({
+      ...row,
+      allocation: total > 0 ? (row.currentValue / total) * 100 : 0,
+    }));
+
+    return rows.sort((a, b) => b.currentValue - a.currentValue);
+  }, [holdings, prices, changes]);
+
+  const topHoldingsPreview = useMemo(() => holdingSnapshots.slice(0, 5), [holdingSnapshots]);
+
+  const moversPreview = useMemo(() => {
+    return trackedCoins
+      .map((coin) => ({
+        coinId: coin.id,
+        symbol: coin.symbol,
+        name: coin.name,
+        price: Number(prices[coin.id] ?? 0),
+        change24h: Number(changes[coin.id] ?? 0),
+      }))
+      .sort((a, b) => Math.abs(b.change24h) - Math.abs(a.change24h))
+      .slice(0, 5);
+  }, [trackedCoins, prices, changes]);
 
   const activeAlertCount = useMemo(() => alertRules.filter((rule) => rule.enabled).length, [alertRules]);
   const triggeredTodayCount = useMemo(() => {
@@ -442,14 +496,6 @@ export default function App() {
     const pct = activeChartPoint.value > 0 ? (delta / activeChartPoint.value) * 100 : 0;
     return { value: delta, pct };
   }, [activeChartPoint, summary.currentValue]);
-
-  const chartTint = useMemo(() => {
-    const intensity = Math.min(0.3, Math.abs(chartDeltaVsNow.pct) / 100);
-    if (chartDeltaVsNow.value >= 0) return `rgba(34, 197, 94, ${intensity})`;
-    return `rgba(239, 68, 68, ${intensity})`;
-  }, [chartDeltaVsNow.pct, chartDeltaVsNow.value]);
-
-  const graphMood = useMemo(() => expressionFromPnl(chartDeltaVsNow.pct), [chartDeltaVsNow.pct]);
 
   const confettiChecklist = useMemo(
     () => ({
@@ -1507,8 +1553,6 @@ export default function App() {
     switchScreen('add');
   };
 
-  const mood = useMemo(() => expressionFromPnl(summary.pnlPct), [summary.pnlPct]);
-
   const updateChartTouch = (locationX: number) => {
     if (rangedHistory.length === 0 || chartWidth <= 0) return;
     const unit = chartWidth / rangedHistory.length;
@@ -1530,144 +1574,98 @@ export default function App() {
   );
 
   const renderGrowthCard = () => {
-    const topAlloc = holdings
-      .map((h) => {
-        const px = prices[h.coinId] ?? 0;
-        const value = h.amount * px;
-        return {
-          id: h.id,
-          symbol: h.symbol,
-          value,
-          share: summary.currentValue > 0 ? value / summary.currentValue : 0,
-        };
-      })
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 4);
+    const chartHeight = 160;
+    const horizontalPadding = 8;
+    const verticalPadding = 10;
+    const computedWidth = chartWidth > 0 ? chartWidth : 320;
 
-    const activeMood = chartTouchIndex == null ? mood : graphMood;
-    const tone =
-      activeMood === 'giga' || activeMood === 'confident' || activeMood === 'happy'
-        ? 'Bullish'
-        : activeMood === 'neutral'
-          ? 'Neutral'
-          : 'Bearish';
+    const points =
+      rangedHistory.length > 0 && chartMeta
+        ? rangedHistory.map((p, idx) => {
+            const xStep =
+              rangedHistory.length > 1
+                ? (computedWidth - horizontalPadding * 2) / (rangedHistory.length - 1)
+                : 0;
+            const x = horizontalPadding + xStep * idx;
+            const normalized = (p.value - chartMeta.min) / chartMeta.range;
+            const y =
+              chartHeight -
+              verticalPadding -
+              Math.max(0, Math.min(1, normalized)) * (chartHeight - verticalPadding * 2);
+            return { x, y, value: p.value, label: p.label };
+          })
+        : [];
+
+    const linePath = points
+      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(2)} ${pt.y.toFixed(2)}`)
+      .join(' ');
+
+    const areaPath =
+      points.length > 0
+        ? `${linePath} L ${(computedWidth - horizontalPadding).toFixed(2)} ${(chartHeight - verticalPadding).toFixed(2)} L ${horizontalPadding.toFixed(2)} ${(chartHeight - verticalPadding).toFixed(2)} Z`
+        : '';
+
+    const activePoint =
+      activeChartIndex != null && points[activeChartIndex]
+        ? points[activeChartIndex]
+        : points.length > 0
+          ? points[points.length - 1]
+          : null;
 
     return (
-      <LinearGradient
-        colors={summary.pnl >= 0 ? ['#0B1220', '#17213A', '#0F172A'] : ['#1A1020', '#32182E', '#0F172A']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.card, styles.heroGradient, summary.pnl >= 0 ? styles.cardUp : styles.cardDown]}
-      >
-        <View pointerEvents="none" style={styles.heroWojakBg}>
-          <SvgXml xml={WOJAK_SVGS[activeMood]} width={148} height={148} />
-        </View>
+      <View style={styles.summaryPanel}>
+        <Text style={styles.summaryLabel}>Total value</Text>
+        <Text style={styles.summaryValue}>${summary.currentValue.toFixed(2)}</Text>
+        <Text style={[styles.summaryDelta, summary.dailyChangeValue >= 0 ? styles.green : styles.red]}>
+          {summary.dailyChangeValue >= 0 ? '+' : ''}${summary.dailyChangeValue.toFixed(2)} ({summary.dailyChangePct >= 0 ? '+' : ''}{summary.dailyChangePct.toFixed(2)}%) · 24h
+        </Text>
+        <Text style={styles.summaryMeta}>Cost basis ${summary.costBasis.toFixed(2)} • All-time {summary.pnl >= 0 ? '+' : ''}${summary.pnl.toFixed(2)}</Text>
 
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryLeft}>
-            <Text style={styles.dashboardLabel}>Portfolio</Text>
-            <Text style={styles.metricBig}>${summary.currentValue.toFixed(2)}</Text>
-            <Text style={[styles.metric, summary.pnl >= 0 ? styles.green : styles.red]}>
-              PnL: {summary.pnl >= 0 ? '+' : ''}${summary.pnl.toFixed(2)} ({summary.pnlPct.toFixed(2)}%)
-            </Text>
-            <Text style={styles.heroInlineMeta}>
-              Cost basis ${summary.costBasis.toFixed(2)} | Positions {holdings.length} | Coins {trackedCoins.length}
-            </Text>
-          </View>
-          <View style={[styles.moodChip, summary.pnl >= 0 ? styles.moodChipUp : styles.moodChipDown]}>
-            <Text style={styles.moodChipTop}>Market mood</Text>
-            <Text style={styles.moodChipMain}>{tone}</Text>
-            <Text style={styles.moodChipSub}>{WOJAK_LABELS[activeMood]}</Text>
-          </View>
-        </View>
-
-        <View style={styles.rangeTabs}>
+        <View style={styles.rangeTabsCompact}>
           {(['1D', '7D', '30D', 'ALL'] as ChartRange[]).map((r) => (
             <Pressable
               key={r}
               onPress={() => setChartRange(r)}
-              style={[styles.rangeTab, chartRange === r && styles.rangeTabActive]}
+              style={[styles.rangeTabCompact, chartRange === r && styles.rangeTabCompactActive]}
             >
-              <Text style={[styles.rangeTabText, chartRange === r && styles.rangeTabTextActive]}>{r}</Text>
+              <Text style={[styles.rangeTabCompactText, chartRange === r && styles.rangeTabCompactTextActive]}>{r}</Text>
             </Pressable>
           ))}
         </View>
 
         {historyLoading ? (
           <View style={styles.chartLoading}>
-            <ActivityIndicator color="#93C5FD" />
-            <Text style={styles.muted}>Building growth chart…</Text>
+            <ActivityIndicator color="#5EA9FF" />
+            <Text style={styles.muted}>Updating performance…</Text>
           </View>
-        ) : rangedHistory.length === 0 || !chartMeta ? (
-          <Text style={styles.muted}>Add holdings to see growth chart.</Text>
+        ) : points.length === 0 ? (
+          <Text style={styles.muted}>Add positions to see portfolio performance.</Text>
         ) : (
           <>
             <View
-              style={[styles.chartWrap, { backgroundColor: chartTint }]}
+              style={styles.lineChartWrap}
               onLayout={(evt) => setChartWidth(evt.nativeEvent.layout.width)}
               {...chartPanResponder.panHandlers}
             >
-              {rangedHistory.map((p, idx) => {
-                const n = (p.value - chartMeta.min) / chartMeta.range;
-                const h = Math.max(6, Math.round(n * 100));
-                const isSelected = idx === activeChartIndex;
-                const diffPctVsNow = summary.currentValue > 0 ? ((summary.currentValue - p.value) / summary.currentValue) * 100 : 0;
-                const alpha = Math.min(0.9, 0.25 + Math.abs(diffPctVsNow) / 25);
-                const barColor =
-                  diffPctVsNow >= 0
-                    ? `rgba(34, 197, 94, ${alpha})`
-                    : `rgba(239, 68, 68, ${alpha})`;
-
-                return (
-                  <View
-                    key={`${p.date}-${idx}`}
-                    style={[
-                      styles.chartBar,
-                      {
-                        height: h,
-                        backgroundColor: isSelected ? (diffPctVsNow >= 0 ? '#16A34A' : '#DC2626') : barColor,
-                        borderWidth: isSelected ? 1 : 0,
-                        borderColor: isSelected ? '#E2E8F0' : 'transparent',
-                      },
-                    ]}
-                  />
-                );
-              })}
+              <Svg width="100%" height={chartHeight}>
+                <Path d={areaPath} fill="rgba(94,169,255,0.12)" />
+                <Path d={linePath} stroke="#5EA9FF" strokeWidth={2} fill="none" />
+                {activePoint && <Circle cx={activePoint.x} cy={activePoint.y} r={4} fill="#5EA9FF" />}
+              </Svg>
             </View>
-            <View style={styles.chartLegendRow}>
+            <View style={styles.chartAxisRow}>
               <Text style={styles.muted}>{rangedHistory[0]?.label ?? '-'}</Text>
-              <Text style={styles.muted}>{activeChartPoint?.label ?? rangedHistory[Math.floor(rangedHistory.length / 2)]?.label ?? '-'}</Text>
+              <Text style={styles.muted}>{activeChartPoint?.label ?? '-'}</Text>
               <Text style={styles.muted}>{rangedHistory[rangedHistory.length - 1]?.label ?? '-'}</Text>
             </View>
             {activeChartPoint && (
-              <View style={styles.chartDeltaRow}>
-                <Text style={styles.chartDeltaLabel}>
-                  {activeChartPoint.label}: ${activeChartPoint.value.toFixed(2)}
-                </Text>
-                <Text style={[styles.chartDeltaValue, chartDeltaVsNow.value >= 0 ? styles.green : styles.red]}>
-                  vs now {chartDeltaVsNow.value >= 0 ? '+' : ''}${chartDeltaVsNow.value.toFixed(2)} ({chartDeltaVsNow.value >= 0 ? '+' : ''}{chartDeltaVsNow.pct.toFixed(2)}%)
-                </Text>
-              </View>
+              <Text style={[styles.chartScrubValue, chartDeltaVsNow.value >= 0 ? styles.green : styles.red]}>
+                {activeChartPoint.label} ${activeChartPoint.value.toFixed(2)} • {chartDeltaVsNow.value >= 0 ? '+' : ''}${chartDeltaVsNow.value.toFixed(2)}
+              </Text>
             )}
           </>
         )}
-
-        {topAlloc.length > 0 && (
-          <View style={styles.allocWrap}>
-            <Text style={styles.sectionTitle}>Top allocation</Text>
-            {topAlloc.map((a) => (
-              <View key={a.id} style={styles.allocRow}>
-                <Text style={styles.allocLabel}>{a.symbol}</Text>
-                <View style={styles.allocBarTrack}>
-                  <View style={[styles.allocBarFill, { width: `${Math.max(5, Math.round(a.share * 100))}%` }]} />
-                </View>
-                <Text style={styles.allocPct}>{(a.share * 100).toFixed(1)}%</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-      </LinearGradient>
+      </View>
     );
   };
 
@@ -1814,48 +1812,20 @@ export default function App() {
     <>
       {renderGrowthCard()}
 
-      <Text style={styles.sectionTitle}>System status</Text>
-      <View style={styles.card}>
-        <View style={styles.statusRowCompact}>
-          <Text style={styles.muted}>Price feed</Text>
-          <Text style={[styles.statusBadgeText, priceFeedStatus === 'error' ? styles.red : styles.green]}>
-            {priceFeedStatus === 'error' ? 'degraded' : priceFeedStatus === 'ok' ? 'live' : 'idle'}
-          </Text>
-        </View>
-        <View style={styles.statusRowCompact}>
-          <Text style={styles.muted}>History feed</Text>
-          <Text style={[styles.statusBadgeText, historyFeedStatus === 'error' ? styles.red : styles.green]}>
-            {historyFeedStatus === 'error' ? 'degraded' : historyFeedStatus === 'ok' ? 'live' : 'idle'}
-          </Text>
-        </View>
-        <View style={styles.statusRowCompact}>
-          <Text style={styles.muted}>Cloud sync</Text>
-          <Text style={[styles.statusBadgeText, cloudSyncStatus === 'error' ? styles.red : styles.green]}>
-            {cloudSyncStatus}
-          </Text>
-        </View>
-        <View style={styles.statusRowCompact}>
-          <Text style={styles.muted}>Last cloud sync</Text>
-          <Text style={styles.muted}>{lastCloudSync}</Text>
-        </View>
-        <View style={styles.statusRowCompact}>
-          <Text style={styles.muted}>Analytics events</Text>
-          <Text style={styles.muted}>{analyticsEvents.length}</Text>
-        </View>
-        <View style={styles.statusRowCompact}>
-          <Text style={styles.muted}>Crash reports</Text>
-          <Text style={[styles.statusBadgeText, crashReports.length > 0 ? styles.red : styles.green]}>{crashReports.length}</Text>
-        </View>
-
-        {(analyticsEvents.length > 0 || crashReports.length > 0) && (
-          <Pressable style={styles.ghostButton} onPress={clearDiagnostics}>
-            <Text style={styles.ghostButtonText}>Clear diagnostics logs</Text>
-          </Pressable>
-        )}
+      <View style={styles.syncFootnoteWrap}>
+        <Text style={styles.syncFootnoteText}>
+          Updated {lastRefresh} • Sync {cloudSyncStatus === 'ok' ? 'ok' : cloudSyncStatus}
+        </Text>
       </View>
 
-      <Text style={styles.sectionTitle}>Holdings</Text>
-      {loading && holdings.length === 0 ? (
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionTitleCompact}>Holdings</Text>
+        <Pressable onPress={() => switchScreen('add')}>
+          <Text style={styles.sectionLink}>Add</Text>
+        </Pressable>
+      </View>
+
+      {loading && topHoldingsPreview.length === 0 ? (
         <>
           <View style={styles.skeletonCard}>
             <View style={styles.skeletonLineWide} />
@@ -1866,70 +1836,69 @@ export default function App() {
             <View style={styles.skeletonLineShort} />
           </View>
         </>
-      ) : holdings.length === 0 ? (
+      ) : topHoldingsPreview.length === 0 ? (
         <View style={styles.card}>
-          <Text style={styles.muted}>No holdings yet. Use the Add tab to create your first position.</Text>
+          <Text style={styles.muted}>No positions yet. Add your first transaction to start tracking.</Text>
           <Pressable style={styles.button} onPress={() => switchScreen('add')}>
-            <Text style={styles.buttonText}>Go to Add Position</Text>
+            <Text style={styles.buttonText}>Add first position</Text>
           </Pressable>
         </View>
       ) : (
-        holdings.map((h) => {
-          const px = prices[h.coinId] ?? 0;
-          const ch = changes[h.coinId] ?? 0;
-          const val = h.amount * px;
-          const cost = h.amount * h.buyPrice;
-          const pnl = val - cost;
-          return (
-            <View key={h.id} style={styles.holdingCard}>
-              <View style={styles.holdingTopRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.holdingTitle}>{h.symbol}</Text>
-                  <Text style={styles.holdingSubTitle}>{h.name}</Text>
-                </View>
-                <View style={styles.holdingValueWrap}>
-                  <Text style={styles.holdingValue}>${val.toFixed(2)}</Text>
-                  <Text style={[styles.holdingPnl, pnl >= 0 ? styles.green : styles.red]}>
-                    {pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}
-                  </Text>
-                </View>
+        topHoldingsPreview.map((row) => (
+          <View key={row.coinId} style={styles.rowCardMinimal}>
+            <Pressable onPress={() => openAssetDetail(row.coinId)} style={styles.rowMainPressable}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.holdingTitle}>{row.symbol}</Text>
+                <Text style={styles.holdingSubTitle}>{row.name}</Text>
               </View>
-
-              <View style={styles.holdingMetaRow}>
-                <Text style={styles.muted}>Amt {h.amount}</Text>
-                <Text style={styles.muted}>Buy ${h.buyPrice.toFixed(4)}</Text>
-                <Text style={styles.muted}>Now ${px.toFixed(4)}</Text>
-              </View>
-
-              <View style={styles.holdingBottomRow}>
-                <Text style={[styles.metric, ch >= 0 ? styles.green : styles.red]}>
-                  24h {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%
+              <View style={styles.watchRight}>
+                <Text style={styles.holdingValue}>${row.currentValue.toFixed(2)}</Text>
+                <Text style={[styles.watchChange, row.change24h >= 0 ? styles.green : styles.red]}>
+                  {row.change24h >= 0 ? '+' : ''}{row.change24h.toFixed(2)}%
                 </Text>
-                <Text style={styles.muted}>{h.buyDate}</Text>
-                <View style={styles.rowActionWrap}>
-                  <Pressable onPress={() => openAssetDetail(h.coinId)} style={styles.smallActionBtn}>
-                    <Text style={styles.smallActionText}>Details</Text>
-                  </Pressable>
-                  <Pressable onPress={() => removeHolding(h.id)} style={styles.deleteButton}>
-                    <Text style={styles.deleteText}>Remove</Text>
-                  </Pressable>
-                </View>
+                <Text style={styles.muted}>{row.allocation.toFixed(1)}% alloc</Text>
               </View>
-            </View>
-          );
-        })
+            </Pressable>
+          </View>
+        ))
       )}
 
-      <View style={styles.adBanner}>
-        <Text style={styles.adText}>Banner Ad Placeholder</Text>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionTitleCompact}>Movers</Text>
+        <Pressable onPress={() => switchScreen('watchlist')}>
+          <Text style={styles.sectionLink}>View all</Text>
+        </Pressable>
       </View>
+
+      {moversPreview.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>No movers yet. Add assets to your watchlist.</Text>
+        </View>
+      ) : (
+        moversPreview.map((coin) => (
+          <View key={coin.coinId} style={styles.rowCardMinimal}>
+            <Pressable onPress={() => openAssetDetail(coin.coinId)} style={styles.rowMainPressable}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.holdingTitle}>{coin.symbol}</Text>
+                <Text style={styles.holdingSubTitle}>{coin.name}</Text>
+              </View>
+              <View style={styles.watchRight}>
+                <Text style={styles.watchPrice}>${coin.price.toFixed(4)}</Text>
+                <Text style={[styles.watchChange, coin.change24h >= 0 ? styles.green : styles.red]}>
+                  {coin.change24h >= 0 ? '+' : ''}{coin.change24h.toFixed(2)}%
+                </Text>
+              </View>
+            </Pressable>
+          </View>
+        ))
+      )}
     </>
   );
 
   const renderWatchlist = () => (
     <>
-      <Text style={styles.sectionTitle}>Watchlist (not in portfolio)</Text>
-      <Text style={styles.muted}>Separated from holdings for faster scanning.</Text>
+      <Text style={styles.sectionTitle}>Watchlist</Text>
+      <Text style={styles.muted}>Track assets outside your current holdings.</Text>
 
       {priceFeedStatus === 'error' && (
         <View style={styles.card}>
@@ -1979,18 +1948,8 @@ export default function App() {
         })
       )}
 
-      <Pressable
-        style={({ pressed }) => [styles.button, { marginTop: 8 }, pressed && !reduceMotion && styles.pressShrink]}
-        onPress={() => {
-          void runSelectionHaptic();
-          Alert.alert('Interstitial', 'Interstitial ad placeholder trigger');
-        }}
-      >
-        <Text style={styles.buttonText}>Show Interstitial Placeholder</Text>
-      </Pressable>
-
       <View style={styles.adBanner}>
-        <Text style={styles.adText}>Banner Ad Placeholder</Text>
+        <Text style={styles.adText}>Ad slot placeholder</Text>
       </View>
     </>
   );
@@ -2077,7 +2036,7 @@ export default function App() {
           </Pressable>
         </View>
 
-        <Text style={styles.sectionTitle}>Rules</Text>
+        <Text style={styles.sectionTitle}>Active alerts</Text>
         {alertRules.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.muted}>No rules yet. Create one above.</Text>
@@ -2103,7 +2062,7 @@ export default function App() {
           ))
         )}
 
-        <Text style={styles.sectionTitle}>Triggered</Text>
+        <Text style={styles.sectionTitle}>Recent triggers</Text>
         {alertEvents.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.muted}>No alerts triggered yet.</Text>
@@ -2281,7 +2240,7 @@ export default function App() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.authWrap}>
         <Text style={styles.title}>Poorfolio</Text>
-        <Text style={styles.authTagline}>Blockfolio-inspired meme portfolio tracker.</Text>
+        <Text style={styles.authTagline}>Track your portfolio, price moves, and alerts in seconds.</Text>
 
         <View style={styles.card}>
           <View style={styles.authModeRow}>
@@ -2375,29 +2334,48 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Poorfolio</Text>
-          <Text style={styles.headerUser}>{savedUser?.email ?? 'local user'}</Text>
-        </View>
-        <View style={styles.headerActions}>
+        <Pressable
+          style={({ pressed }) => [styles.portfolioSwitcher, pressed && !reduceMotion && styles.pressShrink]}
+          onPress={() => Alert.alert('Portfolios', 'Multi-portfolio switcher is next in queue.')}
+        >
+          <Text style={styles.portfolioSwitcherText}>Main portfolio ▾</Text>
+        </Pressable>
+
+        <View style={styles.headerActionsCompact}>
           <Pressable
-            style={({ pressed }) => [styles.logoutBtn, pressed && !reduceMotion && styles.pressShrink]}
-            onPress={() => {
-              void runSelectionHaptic();
-              void logout();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Log out"
-            hitSlop={10}
-            android_ripple={{ color: '#334155' }}
+            style={({ pressed }) => [styles.topAction, pressed && !reduceMotion && styles.pressShrink]}
+            onPress={() => switchScreen('watchlist')}
           >
-            <Text style={styles.logoutText}>Logout</Text>
+            <Text style={styles.topActionText}>Search</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.topActionPrimary, pressed && !reduceMotion && styles.pressShrink]}
+            onPress={() => switchScreen('add')}
+          >
+            <Text style={styles.topActionPrimaryText}>Add</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.topAction, pressed && !reduceMotion && styles.pressShrink]}
+            onPress={() =>
+              Alert.alert('Account', savedUser?.email ?? 'local user', [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Log out',
+                  style: 'destructive',
+                  onPress: () => {
+                    void logout();
+                  },
+                },
+              ])
+            }
+          >
+            <Text style={styles.topActionText}>•••</Text>
           </Pressable>
         </View>
       </View>
 
       <Text style={[styles.subhead, refreshPulse && styles.subheadPulse]}>
-        Last refresh: {lastRefresh} | Alerts active: {activeAlertCount} | Auto refresh every 60s
+        Updated {lastRefresh} • Alerts {activeAlertCount}
       </Text>
 
       {!!healthBanner && (
@@ -2431,9 +2409,9 @@ export default function App() {
 
       <View style={styles.bottomBar}>
         {([
-          { key: 'portfolio', label: 'Portfolio' },
+          { key: 'portfolio', label: 'Home' },
           { key: 'add', label: 'Add' },
-          { key: 'watchlist', label: 'Watchlist' },
+          { key: 'watchlist', label: 'Watch' },
           { key: 'alerts', label: 'Alerts' },
         ] as Array<{ key: Screen; label: string }>).map((item) => (
           <Pressable
@@ -2470,24 +2448,62 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#0B1220' },
+  safe: { flex: 1, backgroundColor: '#0C0F14' },
   header: {
     paddingHorizontal: 16,
-    paddingTop: 14,
+    paddingTop: 12,
     paddingBottom: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     zIndex: 5,
   },
-  title: { color: '#F8FAFC', fontSize: 28, fontWeight: '800' },
-  headerUser: { color: '#64748B', fontSize: 12, marginTop: 2 },
-  subhead: { color: '#E2E8F0', paddingHorizontal: 16, marginBottom: 8, fontSize: 13 },
-  subheadPulse: { color: '#DBEAFE' },
+  title: { color: '#F5F7FA', fontSize: 28, fontWeight: '700' },
+  headerUser: { color: '#7E8A9B', fontSize: 12, marginTop: 2 },
+  portfolioSwitcher: {
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#151C26',
+  },
+  portfolioSwitcherText: {
+    color: '#E8EDF5',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  headerActionsCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  topAction: {
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#151C26',
+  },
+  topActionText: {
+    color: '#A8B3C2',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  topActionPrimary: {
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#233245',
+  },
+  topActionPrimaryText: {
+    color: '#5EA9FF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  subhead: { color: '#9AA7B8', paddingHorizontal: 16, marginBottom: 6, fontSize: 12 },
+  subheadPulse: { color: '#BBD5FF' },
   warningStrip: {
     borderWidth: 1,
-    borderColor: '#854D0E',
-    backgroundColor: '#2A1C0B',
+    borderColor: '#5A4030',
+    backgroundColor: '#2A1D15',
     marginHorizontal: 16,
     marginBottom: 8,
     borderRadius: 10,
@@ -2495,83 +2511,92 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   warningStripText: {
-    color: '#FDE68A',
+    color: '#F3C99A',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   bootWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   authWrap: { padding: 16, gap: 10, paddingTop: 36, paddingBottom: 28 },
-  authTagline: { color: '#93C5FD', marginBottom: 8 },
+  authTagline: { color: '#7FB5FF', marginBottom: 8 },
   authModeRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   authModeBtn: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#293241',
     borderRadius: 8,
     paddingVertical: 9,
     alignItems: 'center',
-    backgroundColor: '#111827',
+    backgroundColor: '#151C26',
   },
   authModeBtnActive: {
-    borderColor: '#3B82F6',
-    backgroundColor: '#2a1452',
+    borderColor: '#5EA9FF',
+    backgroundColor: '#1B2735',
   },
-  authModeText: { color: '#94A3B8', fontWeight: '700', fontSize: 12 },
-  authModeTextActive: { color: '#DBEAFE' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
-  refresh: {
-    backgroundColor: '#2563EB',
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    minWidth: 84,
-    alignItems: 'center',
-  },
-  refreshText: { color: '#F8FAFC', fontWeight: '700' },
-  logoutBtn: {
-    borderWidth: 1,
-    borderColor: '#334155',
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    backgroundColor: '#111827',
-  },
-  logoutText: { color: '#E2E8F0', fontWeight: '700' },
+  authModeText: { color: '#9AA7B8', fontWeight: '600', fontSize: 12 },
+  authModeTextActive: { color: '#DFE7F3' },
   bottomBar: {
     flexDirection: 'row',
     paddingHorizontal: 10,
     paddingTop: 8,
-    paddingBottom: 10,
+    paddingBottom: 12,
     gap: 6,
     borderTopWidth: 1,
-    borderTopColor: '#334155',
-    backgroundColor: '#0B1220',
+    borderTopColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: '#0C0F14',
   },
   bottomTab: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: '#334155',
-    borderRadius: 10,
-    paddingVertical: 10,
+    borderRadius: 9,
+    paddingVertical: 9,
     alignItems: 'center',
-    backgroundColor: '#111827',
+    backgroundColor: 'transparent',
   },
   bottomTabActive: {
-    backgroundColor: '#2a1452',
-    borderColor: '#93C5FD',
+    backgroundColor: '#151C26',
   },
   bottomTabText: {
-    color: '#94A3B8',
-    fontWeight: '700',
+    color: '#7E8A9B',
+    fontWeight: '600',
     fontSize: 11,
   },
   bottomTabTextActive: {
-    color: '#E2E8F0',
+    color: '#E8EDF5',
   },
   content: { padding: 16, gap: 10, paddingBottom: 88 },
-  sectionTitle: { color: '#E2E8F0', fontSize: 19, fontWeight: '700', marginTop: 4 },
-  dashboardLabel: { color: '#BFDBFE', fontWeight: '700', fontSize: 12, textTransform: 'uppercase' },
-  metricBig: { color: '#F8FAFCfff', fontSize: 34, fontWeight: '800', marginTop: 2 },
+  sectionTitle: { color: '#E8EDF5', fontSize: 16, fontWeight: '600', marginTop: 6 },
+  sectionTitleCompact: { color: '#E8EDF5', fontSize: 15, fontWeight: '600' },
+  sectionHeaderRow: {
+    marginTop: 6,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionLink: {
+    color: '#5EA9FF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  dashboardLabel: { color: '#A8B3C2', fontWeight: '600', fontSize: 12 },
+  metricBig: { color: '#F5F7FA', fontSize: 34, fontWeight: '700', marginTop: 2 },
+  summaryPanel: {
+    backgroundColor: '#11161E',
+    borderRadius: 14,
+    padding: 14,
+    gap: 6,
+  },
+  summaryLabel: { color: '#A8B3C2', fontSize: 12, fontWeight: '600' },
+  summaryValue: { color: '#F5F7FA', fontSize: 36, fontWeight: '700' },
+  summaryDelta: { fontSize: 15, fontWeight: '600' },
+  summaryMeta: { color: '#8D99AA', fontSize: 12, marginTop: 1 },
+  syncFootnoteWrap: {
+    marginTop: 2,
+    marginBottom: 2,
+    paddingHorizontal: 2,
+  },
+  syncFootnoteText: {
+    color: '#7E8A9B',
+    fontSize: 11,
+  },
   heroWojakBg: {
     position: 'absolute',
     right: -16,
@@ -2605,7 +2630,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   moodChipMain: {
-    color: '#F8FAFCfff',
+    color: '#F5F7FA',
     fontWeight: '800',
     fontSize: 15,
     marginTop: 1,
@@ -2638,7 +2663,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   pnlBadgeValue: {
-    color: '#F8FAFCfff',
+    color: '#F5F7FA',
     fontSize: 13,
     fontWeight: '800',
     marginTop: 2,
@@ -2654,7 +2679,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15,23,42,0.62)',
   },
   heroStatLabel: { color: '#93C5FD', fontSize: 11, fontWeight: '700' },
-  heroStatValue: { color: '#F8FAFCfff', fontSize: 13, fontWeight: '800', marginTop: 2 },
+  heroStatValue: { color: '#F5F7FA', fontSize: 13, fontWeight: '800', marginTop: 2 },
   detailsToggle: {
     borderWidth: 1,
     borderColor: '#334155',
@@ -2684,12 +2709,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   card: {
-    backgroundColor: '#1F2937',
-    borderColor: '#334155',
+    backgroundColor: '#11161E',
+    borderColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 12,
-    gap: 6,
+    gap: 8,
   },
   heroGradient: {
     shadowColor: '#93C5FD',
@@ -2725,32 +2750,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   input: {
-    backgroundColor: '#111827',
-    color: '#E2E8F0',
-    borderColor: '#334155',
+    backgroundColor: '#151C26',
+    color: '#E8EDF5',
+    borderColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 10,
   },
   button: {
-    backgroundColor: '#3B82F6',
+    backgroundColor: '#233245',
     borderRadius: 10,
     paddingVertical: 11,
     alignItems: 'center',
     marginTop: 4,
-    shadowColor: '#3B82F6',
-    shadowOpacity: 0.28,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
   buttonDisabled: {
-    backgroundColor: '#334155',
-    shadowOpacity: 0,
-    elevation: 0,
+    backgroundColor: '#293241',
+    opacity: 0.6,
   },
-  buttonText: { color: '#F8FAFC', fontWeight: '700' },
+  buttonText: { color: '#5EA9FF', fontWeight: '700' },
   googleButton: {
     borderWidth: 1,
     borderColor: '#2563EB',
@@ -2770,46 +2789,59 @@ const styles = StyleSheet.create({
   },
   ghostButton: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: 'rgba(255,255,255,0.12)',
     borderRadius: 8,
     paddingVertical: 10,
     alignItems: 'center',
     marginTop: 2,
   },
-  ghostButtonText: { color: '#E2E8F0', fontWeight: '700' },
-  metric: { color: '#E2E8F0' },
-  muted: { color: '#CBD5E1' },
-  green: { color: '#16A34A', fontWeight: '700' },
-  red: { color: '#DC2626', fontWeight: '700' },
+  ghostButtonText: { color: '#C6D2E3', fontWeight: '600' },
+  metric: { color: '#DCE5F2' },
+  muted: { color: '#8D99AA' },
+  green: { color: '#34C98A', fontWeight: '600' },
+  red: { color: '#F05D6C', fontWeight: '600' },
   holdingCard: {
-    backgroundColor: '#1F2937',
-    borderColor: '#334155',
+    backgroundColor: '#151C26',
+    borderColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
     borderRadius: 10,
     padding: 12,
     flexDirection: 'row',
     gap: 12,
   },
-  holdingTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '700' },
+  rowCardMinimal: {
+    backgroundColor: '#11161E',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  rowMainPressable: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  holdingTitle: { color: '#F5F7FA', fontSize: 15, fontWeight: '600' },
   deleteButton: {
     alignSelf: 'flex-start',
-    backgroundColor: '#3b1030',
+    backgroundColor: '#2A1A1F',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 10,
   },
-  deleteText: { color: '#FDA4AF', fontWeight: '700' },
+  deleteText: { color: '#F29AA5', fontWeight: '600' },
   adBanner: {
     marginTop: 8,
     borderWidth: 1,
-    borderColor: '#475569',
+    borderColor: 'rgba(255,255,255,0.10)',
     borderStyle: 'dashed',
     borderRadius: 10,
-    paddingVertical: 14,
+    paddingVertical: 12,
     alignItems: 'center',
-    backgroundColor: '#111827',
+    backgroundColor: '#11161E',
   },
-  adText: { color: '#93C5FD', fontWeight: '700' },
+  adText: { color: '#8D99AA', fontWeight: '600' },
   suggestionWrap: {
     gap: 6,
     marginVertical: 4,
@@ -2931,16 +2963,16 @@ const styles = StyleSheet.create({
   },
   smallActionBtn: {
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: 'rgba(255,255,255,0.10)',
     borderRadius: 8,
-    paddingVertical: 8,
+    paddingVertical: 7,
     paddingHorizontal: 10,
     alignItems: 'center',
-    backgroundColor: '#111827',
+    backgroundColor: '#151C26',
   },
   smallActionText: {
-    color: '#E2E8F0',
-    fontWeight: '700',
+    color: '#C7D2E2',
+    fontWeight: '600',
     fontSize: 12,
   },
   activeCoinCard: {
@@ -2956,7 +2988,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   activeCoinTitle: {
-    color: '#F8FAFCfff',
+    color: '#F5F7FA',
     fontWeight: '800',
     fontSize: 14,
   },
@@ -2980,7 +3012,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   activeCoinPrice: {
-    color: '#F8FAFCfff',
+    color: '#F5F7FA',
     fontWeight: '800',
   },
   activeCoinChange: {
@@ -3036,7 +3068,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   wojakMetaValue: {
-    color: '#F8FAFCfff',
+    color: '#F5F7FA',
     fontSize: 13,
     fontWeight: '800',
     marginTop: 1,
@@ -3138,6 +3170,45 @@ const styles = StyleSheet.create({
   rangeTabTextActive: {
     color: '#E2E8F0',
   },
+  rangeTabsCompact: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 4,
+    marginBottom: 2,
+  },
+  rangeTabCompact: {
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    backgroundColor: '#151C26',
+  },
+  rangeTabCompactActive: {
+    backgroundColor: '#233245',
+  },
+  rangeTabCompactText: {
+    color: '#8D99AA',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  rangeTabCompactTextActive: {
+    color: '#DCE5F2',
+  },
+  lineChartWrap: {
+    marginTop: 4,
+    borderRadius: 10,
+    backgroundColor: '#151C26',
+    overflow: 'hidden',
+  },
+  chartAxisRow: {
+    marginTop: 4,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  chartScrubValue: {
+    marginTop: 4,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   holdingTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -3170,19 +3241,19 @@ const styles = StyleSheet.create({
     minWidth: 104,
   },
   holdingValue: {
-    color: '#F8FAFCfff',
-    fontSize: 18,
-    fontWeight: '800',
+    color: '#F5F7FA',
+    fontSize: 17,
+    fontWeight: '700',
   },
   holdingPnl: {
     fontSize: 12,
     marginTop: 1,
   },
   watchCard: {
-    backgroundColor: '#1F2937',
-    borderColor: '#334155',
+    backgroundColor: '#11161E',
+    borderColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 10,
     padding: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -3192,9 +3263,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   watchPrice: {
-    color: '#F8FAFCfff',
-    fontSize: 16,
-    fontWeight: '800',
+    color: '#F5F7FA',
+    fontSize: 15,
+    fontWeight: '700',
   },
   watchChange: {
     fontSize: 12,
@@ -3321,4 +3392,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e293b',
   },
 });
+
 

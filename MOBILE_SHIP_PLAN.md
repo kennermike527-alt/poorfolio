@@ -12,6 +12,7 @@
 - [x] Motion system baseline defined (`MOTION_SYSTEM.md`)
 - [x] Motion experiment framework defined (`MOTION_EXPERIMENT_PLAN.md`)
 - [ ] Motion Sprint v1 implementation (press feedback, tab transitions, pull-to-refresh success cue, skeleton loading)
+- [x] Portfolio Home design correction pass (numbers-first, line chart, reduced chrome)
 - [x] Complete alert engine (not placeholder UI)
 - [x] Asset detail + per-asset transaction edit flow
 - [x] Add crash reporting + basic analytics
