@@ -239,6 +239,11 @@ export default function App() {
   const [alertCondition, setAlertCondition] = useState<AlertCondition>('above');
   const [alertTargetInput, setAlertTargetInput] = useState('');
   const [alertRepeat, setAlertRepeat] = useState(false);
+  const [assetDetailCoinId, setAssetDetailCoinId] = useState<string | null>(null);
+  const [editingHoldingId, setEditingHoldingId] = useState<string | null>(null);
+  const [editAmountInput, setEditAmountInput] = useState('');
+  const [editBuyPriceInput, setEditBuyPriceInput] = useState('');
+  const [editBuyDateInput, setEditBuyDateInput] = useState(todayYmd());
   const [localHoldingsEditedAt, setLocalHoldingsEditedAt] = useState<string>(new Date(0).toISOString());
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'off' | 'syncing' | 'ok' | 'error'>('off');
   const [lastCloudSync, setLastCloudSync] = useState<string>('never');
@@ -326,6 +331,39 @@ export default function App() {
     const today = todayYmd();
     return alertEvents.filter((event) => event.triggeredAt.slice(0, 10) === today).length;
   }, [alertEvents]);
+
+  const assetDetail = useMemo(() => {
+    if (!assetDetailCoinId) return null;
+
+    const coin = trackedCoins.find((c) => c.id === assetDetailCoinId) ?? null;
+    if (!coin) return null;
+
+    const txs = holdings
+      .filter((h) => h.coinId === assetDetailCoinId)
+      .sort((a, b) => (a.buyDate > b.buyDate ? -1 : 1));
+
+    const totalAmount = txs.reduce((sum, t) => sum + t.amount, 0);
+    const totalCost = txs.reduce((sum, t) => sum + t.amount * t.buyPrice, 0);
+    const avgBuy = totalAmount > 0 ? totalCost / totalAmount : 0;
+    const currentPrice = Number(prices[assetDetailCoinId] ?? 0);
+    const currentValue = totalAmount * currentPrice;
+    const pnl = currentValue - totalCost;
+    const pnlPct = totalCost > 0 ? (pnl / totalCost) * 100 : 0;
+    const change24h = Number(changes[assetDetailCoinId] ?? 0);
+
+    return {
+      coin,
+      txs,
+      totalAmount,
+      totalCost,
+      avgBuy,
+      currentPrice,
+      currentValue,
+      pnl,
+      pnlPct,
+      change24h,
+    };
+  }, [assetDetailCoinId, trackedCoins, holdings, prices, changes]);
 
   const rangedHistory = useMemo(() => {
     if (history.length === 0) return [];
@@ -689,6 +727,21 @@ export default function App() {
     void persistAlertEvents(alertEvents);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alertEvents, authReady]);
+
+  useEffect(() => {
+    if (!assetDetailCoinId) return;
+    const stillTracked = trackedCoins.some((coin) => coin.id === assetDetailCoinId);
+    if (!stillTracked) {
+      setAssetDetailCoinId(null);
+      setEditingHoldingId(null);
+    }
+  }, [assetDetailCoinId, trackedCoins]);
+
+  useEffect(() => {
+    if (!editingHoldingId) return;
+    const exists = holdings.some((h) => h.id === editingHoldingId);
+    if (!exists) setEditingHoldingId(null);
+  }, [editingHoldingId, holdings]);
 
   useEffect(() => {
     setCoinResultLimit(12);
@@ -1201,6 +1254,68 @@ export default function App() {
     void markLocalHoldingsEditedNow();
   };
 
+  const openAssetDetail = (coinId: string) => {
+    setAssetDetailCoinId(coinId);
+    setEditingHoldingId(null);
+  };
+
+  const closeAssetDetail = () => {
+    setAssetDetailCoinId(null);
+    setEditingHoldingId(null);
+  };
+
+  const startEditHolding = (holding: Holding) => {
+    setEditingHoldingId(holding.id);
+    setEditAmountInput(String(holding.amount));
+    setEditBuyPriceInput(String(holding.buyPrice));
+    setEditBuyDateInput(holding.buyDate);
+  };
+
+  const saveHoldingEdit = () => {
+    if (!editingHoldingId) return;
+
+    const amount = Number(editAmountInput);
+    const buyPrice = Number(editBuyPriceInput);
+    const buyDate = editBuyDateInput.trim();
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      Alert.alert('Invalid amount', 'Amount must be a number > 0.');
+      return;
+    }
+    if (!Number.isFinite(buyPrice) || buyPrice <= 0) {
+      Alert.alert('Invalid buy price', 'Buy price must be a number > 0.');
+      return;
+    }
+    if (!parseYmd(buyDate)) {
+      Alert.alert('Invalid date', 'Use YYYY-MM-DD (example: 2026-02-25).');
+      return;
+    }
+
+    setHoldings((prev) =>
+      prev.map((h) =>
+        h.id === editingHoldingId
+          ? {
+              ...h,
+              amount,
+              buyPrice,
+              buyDate,
+            }
+          : h
+      )
+    );
+
+    void markLocalHoldingsEditedNow();
+    setEditingHoldingId(null);
+  };
+
+  const openAddForCoin = (coin: CoinRef) => {
+    setSelectedCoin(coin);
+    setSymbolInput(coin.symbol);
+    setCoinQuery(`${coin.name} (${coin.symbol})`);
+    closeAssetDetail();
+    switchScreen('add');
+  };
+
   const mood = useMemo(() => expressionFromPnl(summary.pnlPct), [summary.pnlPct]);
 
   const updateChartTouch = (locationX: number) => {
@@ -1546,9 +1661,14 @@ export default function App() {
                   24h {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%
                 </Text>
                 <Text style={styles.muted}>{h.buyDate}</Text>
-                <Pressable onPress={() => removeHolding(h.id)} style={styles.deleteButton}>
-                  <Text style={styles.deleteText}>Remove</Text>
-                </Pressable>
+                <View style={styles.rowActionWrap}>
+                  <Pressable onPress={() => openAssetDetail(h.coinId)} style={styles.smallActionBtn}>
+                    <Text style={styles.smallActionText}>Details</Text>
+                  </Pressable>
+                  <Pressable onPress={() => removeHolding(h.id)} style={styles.deleteButton}>
+                    <Text style={styles.deleteText}>Remove</Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           );
@@ -1587,7 +1707,7 @@ export default function App() {
           const ch = changes[coin.id] ?? 0;
           return (
             <View key={coin.id} style={styles.watchCard}>
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={styles.holdingTitle}>{coin.symbol}</Text>
                 <Text style={styles.holdingSubTitle}>{coin.name}</Text>
               </View>
@@ -1596,6 +1716,9 @@ export default function App() {
                 <Text style={[styles.watchChange, ch >= 0 ? styles.green : styles.red]}>
                   {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%
                 </Text>
+                <Pressable onPress={() => openAssetDetail(coin.id)} style={styles.smallActionBtn}>
+                  <Text style={styles.smallActionText}>Details</Text>
+                </Pressable>
               </View>
             </View>
           );
@@ -1761,6 +1884,145 @@ export default function App() {
     );
   };
 
+  const renderAssetDetail = () => {
+    if (!assetDetail) return null;
+
+    const { coin, txs, totalAmount, avgBuy, currentPrice, currentValue, pnl, pnlPct, change24h } = assetDetail;
+
+    return (
+      <View style={styles.assetDetailOverlay}>
+        <SafeAreaView style={styles.assetDetailSafe} edges={['top', 'bottom']}>
+          <View style={styles.assetDetailHeader}>
+            <View>
+              <Text style={styles.assetDetailTitle}>{coin.symbol}</Text>
+              <Text style={styles.assetDetailSubTitle}>{coin.name}</Text>
+            </View>
+            <Pressable style={styles.smallActionBtn} onPress={closeAssetDetail}>
+              <Text style={styles.smallActionText}>Close</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView contentContainerStyle={styles.assetDetailContent}>
+            <View style={[styles.card, styles.assetDetailHero]}>
+              <Text style={styles.dashboardLabel}>Asset overview</Text>
+              <Text style={styles.metricBig}>${currentPrice.toFixed(4)}</Text>
+              <Text style={[styles.metric, change24h >= 0 ? styles.green : styles.red]}>
+                24h {change24h >= 0 ? '+' : ''}{change24h.toFixed(2)}%
+              </Text>
+
+              <View style={styles.assetMetricGrid}>
+                <View style={styles.assetMetricItem}>
+                  <Text style={styles.assetMetricLabel}>Held</Text>
+                  <Text style={styles.assetMetricValue}>{totalAmount.toFixed(6)}</Text>
+                </View>
+                <View style={styles.assetMetricItem}>
+                  <Text style={styles.assetMetricLabel}>Value</Text>
+                  <Text style={styles.assetMetricValue}>${currentValue.toFixed(2)}</Text>
+                </View>
+                <View style={styles.assetMetricItem}>
+                  <Text style={styles.assetMetricLabel}>Avg Buy</Text>
+                  <Text style={styles.assetMetricValue}>${avgBuy.toFixed(4)}</Text>
+                </View>
+                <View style={styles.assetMetricItem}>
+                  <Text style={styles.assetMetricLabel}>PnL</Text>
+                  <Text style={[styles.assetMetricValue, pnl >= 0 ? styles.green : styles.red]}>
+                    {pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} ({pnlPct.toFixed(2)}%)
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.assetActionRow}>
+                <Pressable style={styles.button} onPress={() => openAddForCoin(coin)}>
+                  <Text style={styles.buttonText}>Add position</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.ghostButton}
+                  onPress={() => {
+                    setAlertSymbolInput(coin.symbol);
+                    closeAssetDetail();
+                    switchScreen('alerts');
+                  }}
+                >
+                  <Text style={styles.ghostButtonText}>Set alert</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <Text style={styles.sectionTitle}>Transaction history</Text>
+            {txs.length === 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.muted}>No transactions for this asset yet.</Text>
+                <Pressable style={styles.button} onPress={() => openAddForCoin(coin)}>
+                  <Text style={styles.buttonText}>Add first transaction</Text>
+                </Pressable>
+              </View>
+            ) : (
+              txs.map((tx) => {
+                const txValue = tx.amount * currentPrice;
+                const txCost = tx.amount * tx.buyPrice;
+                const txPnl = txValue - txCost;
+
+                return (
+                  <View key={tx.id} style={styles.holdingCard}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.holdingTitle}>{tx.amount} {tx.symbol}</Text>
+                      <Text style={styles.holdingSubTitle}>Buy {tx.buyDate} · ${tx.buyPrice.toFixed(4)}</Text>
+                      <Text style={[styles.metric, txPnl >= 0 ? styles.green : styles.red]}>
+                        {txPnl >= 0 ? '+' : ''}${txPnl.toFixed(2)}
+                      </Text>
+                    </View>
+                    <View style={styles.assetTxnActions}>
+                      <Pressable style={styles.smallActionBtn} onPress={() => startEditHolding(tx)}>
+                        <Text style={styles.smallActionText}>Edit</Text>
+                      </Pressable>
+                      <Pressable style={styles.deleteButton} onPress={() => removeHolding(tx.id)}>
+                        <Text style={styles.deleteText}>Delete</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+
+            {editingHoldingId && (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Edit transaction</Text>
+                <TextInput
+                  value={editAmountInput}
+                  onChangeText={setEditAmountInput}
+                  placeholder="Amount"
+                  keyboardType="decimal-pad"
+                  style={styles.input}
+                />
+                <TextInput
+                  value={editBuyPriceInput}
+                  onChangeText={setEditBuyPriceInput}
+                  placeholder="Buy price"
+                  keyboardType="decimal-pad"
+                  style={styles.input}
+                />
+                <TextInput
+                  value={editBuyDateInput}
+                  onChangeText={setEditBuyDateInput}
+                  placeholder="Buy date YYYY-MM-DD"
+                  style={styles.input}
+                />
+                <View style={styles.assetActionRow}>
+                  <Pressable style={styles.button} onPress={saveHoldingEdit}>
+                    <Text style={styles.buttonText}>Save changes</Text>
+                  </Pressable>
+                  <Pressable style={styles.ghostButton} onPress={() => setEditingHoldingId(null)}>
+                    <Text style={styles.ghostButtonText}>Cancel</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    );
+  };
+
   const renderAuth = () => (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.authWrap}>
@@ -1904,6 +2166,8 @@ export default function App() {
           {screen === 'alerts' && renderAlerts()}
         </ScrollView>
       </Animated.View>
+
+      {renderAssetDetail()}
 
       <View style={styles.bottomBar}>
         {([
@@ -2606,6 +2870,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 4,
   },
+  rowActionWrap: {
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+  },
   holdingSubTitle: {
     color: '#94A3B8',
     fontSize: 12,
@@ -2645,6 +2914,76 @@ const styles = StyleSheet.create({
   watchChange: {
     fontSize: 12,
     marginTop: 2,
+  },
+  assetDetailOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(2, 6, 23, 0.96)',
+    zIndex: 18,
+  },
+  assetDetailSafe: {
+    flex: 1,
+  },
+  assetDetailHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  assetDetailTitle: {
+    color: '#F8FAFC',
+    fontWeight: '800',
+    fontSize: 24,
+  },
+  assetDetailSubTitle: {
+    color: '#94A3B8',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  assetDetailContent: {
+    padding: 16,
+    gap: 10,
+    paddingBottom: 34,
+  },
+  assetDetailHero: {
+    gap: 8,
+  },
+  assetMetricGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
+  assetMetricItem: {
+    width: '48%',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    backgroundColor: '#111827',
+  },
+  assetMetricLabel: {
+    color: '#93C5FD',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  assetMetricValue: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  assetActionRow: {
+    marginTop: 4,
+    gap: 8,
+  },
+  assetTxnActions: {
+    gap: 6,
+    alignItems: 'flex-end',
   },
   pressShrink: {
     transform: [{ scale: 0.97 }],

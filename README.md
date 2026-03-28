@@ -16,6 +16,8 @@ A lean, Android-first crypto portfolio tracker built with Expo / React Native.
 - Local auth gate (register/login) + optional **Google social login**
 - Optional cross-device cloud sync (Supabase-backed)
 - Watchlist screen
+- Asset detail drawer (per-asset overview + transaction history)
+- Edit/delete transaction history per asset
 - Screenshot warning for green-balance flex moments
 - Local alert engine (create rules, trigger checks on refresh, rule history)
 - Ad placeholders:

@@ -13,6 +13,7 @@
 - [x] Motion experiment framework defined (`MOTION_EXPERIMENT_PLAN.md`)
 - [ ] Motion Sprint v1 implementation (press feedback, tab transitions, pull-to-refresh success cue, skeleton loading)
 - [x] Complete alert engine (not placeholder UI)
+- [x] Asset detail + per-asset transaction edit flow
 - [ ] Add crash reporting + basic analytics
 - [ ] Harden auth/session flows (cold start + sign-out edge cases)
 - [ ] Add empty/loading/error states for all portfolio and watchlist views
